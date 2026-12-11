@@ -1,0 +1,89 @@
+// Browser test: node tests/page.test.js  (needs php with pdo_sqlite and the playwright package)
+// Serves a temp copy of the site with an empty database, so the real data/ folder is never touched.
+const { chromium } = require('playwright');
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+
+const root = path.join(__dirname, '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gpa-'));
+fs.mkdirSync(path.join(dir, 'data'));
+for (const f of ['index.html', 'save.php']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
+const PORT = 8000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const server = spawn('php', ['-S', `127.0.0.1:${PORT}`, '-t', dir], { stdio: 'ignore' });
+
+let failed = 0;
+const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) failed++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function post(body) {
+  const r = await fetch(`${BASE}/save.php`, { method: 'POST', body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`seed failed ${r.status}`);
+}
+
+(async () => {
+  for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/index.html'); break; } catch { await sleep(100); } }
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const calls = [], errors = [];
+    page.on('console', m => { if (m.type() === 'error' || m.type() === 'assert') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (r.url().includes('save.php')) calls.push(r.method()); });
+    await page.goto(BASE + '/index.html');
+    await page.click('label[for=year-2027]');
+    const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
+    for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
+
+    const opts = await page.$$eval('#list li:first-child option', os => os.map(o => o.value));
+    check(opts.includes('E') && !opts.includes('F'), 'failing grade is labelled E, not F');
+    await page.click('#calc');
+    await sleep(500);
+    const [uw, wt] = await page.$$eval('#uw, #wt', es => es.map(e => ({ text: e.textContent, size: getComputedStyle(e).fontSize, top: e.getBoundingClientRect().top })));
+    check(uw.text === '4.33' && wt.text === '4.33', `both GPAs shown (${uw.text}, ${wt.text})`);
+    check(uw.size === wt.size && uw.top === wt.top, `side by side at equal size (${uw.size}/${wt.size}, top ${uw.top}/${wt.top})`);
+    check(calls.length === 0, `Calculate makes no request to save.php (saw ${calls.length})`);
+    check(await page.isVisible('#add'), 'Add button is shown after Calculate');
+    check(await page.isDisabled('#add'), 'Add waits until term or final is chosen');
+    await page.click('label[for=basis-final]');
+    check(await page.isEnabled('#add') && await page.isVisible('#result'), 'choosing final enables Add and keeps the result');
+    check(calls.length === 0, 'choosing term or final makes no request');
+
+    await page.click('#add');
+    await page.waitForFunction(() => document.getElementById('add').textContent.startsWith('Added'));
+    await sleep(500);
+    const posts = calls.filter(m => m === 'POST').length;
+    check(posts === 1, `Add button sends exactly one POST (saw ${posts}; all calls: ${calls.join(',')})`);
+    check((await page.textContent('#rank figcaption')).trim() === '1 response so far', 'under 20 responses only the count is shown');
+    check(await page.isHidden('#rank svg'), 'no histogram under 20 responses');
+
+    // 24 more students below this one, then the same browser adds again (same id, so still one row).
+    for (let i = 0; i < 24; i++) {
+      await post({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, year: '2028', levels: ['CP', 'CP', 'CP', 'HON', 'HON', 'ADV'],
+                   gpa: +(2.5 + 0.07 * i).toFixed(2), weighted: +(2.6 + 0.07 * i).toFixed(2), basis: 'term' });
+    }
+    await page.reload();
+    await page.click('#calc');
+    await page.click('#add');
+    await page.waitForFunction(() => document.getElementById('add').textContent.startsWith('Added'));
+    await page.waitForSelector('#rank svg:not([hidden])');
+    const cap = (await page.textContent('#rank figcaption')).trim();
+    check(cap.startsWith('Higher than 96% of 25 responses'), `page shows 96% (${cap})`);
+    check(cap.endsWith('Unweighted GPA'), 'rank is labelled unweighted');
+    const bars = await page.$$eval('#rank svg rect', rs => rs.map(r => r.getAttribute('fill-opacity')));
+    check(bars.filter(o => o === '1').length === 1 && bars.at(-1) === '1', `exactly one bar marked, the top bin (${bars.length} bars)`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sleep(200);
+    await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result-phone.png'), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
+    const self = await page.evaluate(() => [gpa(fall, false).toFixed(2), gpa(fall, true).toFixed(2)]);
+    check(self[0] === '3.94' && self[1] === '4.07', `gpa self-check: ${self.join(' / ')} (want 3.94 / 4.07)`);
+    check(errors.length === 0, `no console errors or failed self-checks (${errors.join(' | ')})`);
+  } finally {
+    await browser.close();
+    server.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); server.kill(); process.exit(1); });
