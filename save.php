@@ -1,15 +1,27 @@
 <?php
 // Stores one GPA result per random browser id (latest wins) in data/gpa.sqlite. No IP, no names.
-// GET returns {n, mean, sd} of the unweighted GPAs for the bell curve.
+// GET returns {n, bins} for the unweighted GPAs: bins[i] counts GPAs from i/4 up to (i+1)/4.
+// GET ?gpa=X also returns below, the count of saved unweighted GPAs strictly below X.
 header('Content-Type: application/json');
 $db = new PDO('sqlite:' . __DIR__ . '/data/gpa.sqlite');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec('CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, class_of TEXT, levels TEXT, gpa REAL, weighted_gpa REAL, saved_at TEXT)');
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-  [$n, $mean, $sq] = $db->query('SELECT count(*), avg(gpa), avg(gpa * gpa) FROM results')->fetch(PDO::FETCH_NUM);
-  $sd = $n > 1 ? sqrt(max(0, $sq - $mean * $mean) * $n / ($n - 1)) : null;
-  exit(json_encode(['n' => (int)$n, 'mean' => $mean === null ? null : round($mean, 3), 'sd' => $sd === null ? null : round($sd, 3)]));
+  $bins = array_fill(0, 18, 0); // 0.25 wide; the last one holds 4.25 to 4.33
+  // Stored GPAs have two decimals, so the small epsilon only guards exact bin edges like 3.75 against float error.
+  foreach ($db->query('SELECT CAST(gpa * 4 + 1e-9 AS INTEGER), count(*) FROM results GROUP BY 1')->fetchAll(PDO::FETCH_NUM) as [$b, $c]) {
+    $bins[max(0, min(17, (int)$b))] += (int)$c;
+  }
+  $out = ['n' => array_sum($bins), 'bins' => $bins];
+  if (isset($_GET['gpa'])) {
+    if (!is_numeric($_GET['gpa'])) { http_response_code(400); exit('{"ok":false}'); }
+    // Rounded like stored values, so your own saved GPA never counts as below you.
+    $q = $db->prepare('SELECT count(*) FROM results WHERE gpa < ?');
+    $q->execute([round((float)$_GET['gpa'], 2)]);
+    $out['below'] = (int)$q->fetchColumn();
+  }
+  exit(json_encode($out));
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit('{"ok":false}'); }
 

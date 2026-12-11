@@ -65,14 +65,13 @@
   #unweighted { margin: var(--s3) 0 0; font-size: 17px; }
   #unweighted span { color: var(--muted); }
 
-  #curve { position: relative; margin: var(--s5) 0 0; padding: var(--s3) var(--s3) var(--s2); background: var(--card); border-radius: var(--radius); }
-  #curve svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; cursor: crosshair; }
-  #curve text { fill: var(--muted); font-size: 11px; letter-spacing: 0; }
-  #rank { margin-top: var(--s3); }
+  #rank { position: relative; margin: var(--s5) 0 0; padding: var(--s3); background: var(--card); border-radius: var(--radius); }
+  #rank svg { display: block; width: 100%; height: auto; overflow: visible; margin-top: var(--s3); }
+  #rank svg[hidden] { display: none; }
+  #rank svg text { fill: var(--muted); font-size: 11px; letter-spacing: 0; }
+  #rank svg .you { fill: var(--text); font-weight: 600; }
   #rank strong { display: block; font-size: 17px; font-weight: 600; }
   #rank span { font-size: 13px; color: var(--muted); }
-  #tip { position: absolute; top: var(--s2); transform: translateX(-50%); padding: var(--s1) var(--s2); border-radius: 6px; background: var(--text); color: var(--bg);
-         font-size: 13px; white-space: nowrap; pointer-events: none; }
   footer { margin-top: var(--s6); text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 0; }
   @media (max-width: 420px) {
     main { padding-top: var(--s6); }
@@ -100,10 +99,9 @@
         <button id="add">Add my GPA to the study (anonymous)</button>
         <p class="note">Saves your class year, course levels and both GPAs. No names, grades or IP address.</p>
       </section>
-      <figure id="curve" hidden>
-        <svg role="img"></svg>
-        <div id="tip" hidden></div>
-        <figcaption id="rank"></figcaption>
+      <figure id="rank" hidden>
+        <figcaption></figcaption>
+        <svg role="img" hidden></svg>
       </figure>
     </section>
     <footer>Pomfret School scale · Pass excluded</footer>
@@ -189,7 +187,7 @@
     result.hidden = false;
     document.getElementById('gpa').textContent = u === null ? '–' : w.toFixed(2);
     document.getElementById('unweighted').innerHTML = u === null ? 'All Pass' : `<span>Unweighted</span> ${u.toFixed(2)}`;
-    curve.hidden = true;
+    rank.hidden = true;
     current = u === null ? null : { s, u, w };
     study.hidden = !current;
     add.disabled = false;
@@ -212,68 +210,54 @@
       return;
     }
     add.textContent = 'Added. Thank you';
-    const st = await fetch('save.php').then(r => r.json()).catch(() => ({}));
-    draw(u, st.n >= MIN_N && st.sd > 0 ? { mean: st.mean, sd: Math.max(st.sd, 0.1), n: st.n } : EST);
-    reveal();
+    // A failed stats call only costs the rank; the response is already saved.
+    const st = await fetch(`save.php?gpa=${u.toFixed(2)}`).then(r => r.json()).catch(() => null);
+    if (st && st.n > 0) { showRank(u, st); reveal(); }
   });
 
   const reveal = () => result.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
-  // Bell curve of unweighted GPAs. shortcut: estimate (Pomfret avg 3.72 per homes.com, unverified; spread guessed),
-  // used until the database holds MIN_N results.
-  const EST = { mean: 3.72, sd: 0.35, n: 0 };
-  const MIN_N = 10;
-  const erf = x => { // Abramowitz–Stegun 7.1.26, error < 1.5e-7
-    const t = 1 / (1 + 0.3275911 * Math.abs(x));
-    const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
-    return Math.sign(x) * y;
-  };
-  const topPct = (g, d) => Math.min(100, Math.max(1, Math.round(50 * (1 - erf((g - d.mean) / d.sd / Math.SQRT2)))));
+  // Rank among saved responses: the share of saved unweighted GPAs strictly below yours, over a histogram
+  // in 0.25-wide bins (bin i covers i/4 up to (i+1)/4). Too few responses make a percentage misleading,
+  // so below MIN_N only the count is shown.
+  const MIN_N = 20, BIN = 0.25, HI = 4.33;
+  const rank = document.getElementById('rank');
+  const svg = rank.querySelector('svg');
+  const binOf = g => Math.min(Math.floor(HI / BIN), Math.floor(g / BIN + 1e-9));
+  const pct = (below, n) => Math.round(100 * below / n);
+  const range = i => `${(i * BIN).toFixed(2)}–${Math.min(HI, (i + 1) * BIN - 0.01).toFixed(2)}`;
 
-  const curve = document.getElementById('curve');
-  const svg = curve.querySelector('svg');
-  const tip = document.getElementById('tip');
-  const TOP = 36, BASE = 128, HI = 4.33;
-  let W; // drawn at the real pixel width so the 11px labels stay 11px on phones
-  let view; // current {lo, d} for hover
-
-  function draw(g, d) {
-    curve.hidden = false;
-    W = svg.getBoundingClientRect().width;
-    svg.setAttribute('viewBox', `0 0 ${W} 150`);
-    const lo = Math.max(0, Math.min(d.mean - 3 * d.sd, g - 0.15));
-    const X = v => (v - lo) / (HI - lo) * W;
-    const Y = v => BASE - Math.exp(-0.5 * ((v - d.mean) / d.sd) ** 2) * (BASE - TOP);
-    const pts = from => Array.from({ length: 121 }, (_, i) => from + (HI - from) * i / 120).map(v => `${X(v).toFixed(1)},${Y(v).toFixed(1)}`);
-    const area = from => `M${X(from)},${BASE} L${pts(from).join(' L')} L${W},${BASE} Z`;
-    const label = (v, text, anchor) => `<text x="${X(v)}" y="${BASE + 18}" text-anchor="${anchor}">${text}</text>`;
-    svg.innerHTML = `
-      <path d="${area(lo)}" fill="var(--accent)" fill-opacity=".1"/>
-      <path d="${area(g)}" fill="var(--accent)" fill-opacity=".28"/>
-      <path d="M${pts(lo).join(' L')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+  function showRank(g, st) {
+    rank.hidden = false;
+    const cap = rank.querySelector('figcaption');
+    if (st.n < MIN_N) {
+      svg.toggleAttribute('hidden', true);
+      cap.innerHTML = `<strong>${st.n} response${st.n === 1 ? '' : 's'} so far</strong>`;
+      return;
+    }
+    cap.innerHTML = `<strong>Higher than ${pct(st.below, st.n)}% of ${st.n} responses</strong>`;
+    svg.toggleAttribute('hidden', false);
+    const W = svg.getBoundingClientRect().width; // real pixel width so the 11px labels stay 11px on phones
+    const TOP = 20, BASE = 110, H = 130;
+    const mine = binOf(g);
+    const last = binOf(HI);
+    const first = Math.min(mine, st.bins.findIndex(c => c > 0));
+    const shown = last - first + 1, bw = W / shown, max = Math.max(...st.bins);
+    const bars = [], labels = [];
+    for (let i = first; i <= last; i++) {
+      const x = (i - first) * bw, h = (st.bins[i] || 0) / max * (BASE - TOP);
+      bars.push(`<rect x="${(x + 1).toFixed(1)}" y="${(BASE - h).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2"
+        fill="var(--accent)" fill-opacity="${i === mine ? 1 : .25}"><title>${range(i)}: ${st.bins[i] || 0}</title></rect>`);
+      if (i % 4 === 0) labels.push(`<text x="${x.toFixed(1)}" y="${BASE + 16}" text-anchor="${i === first ? 'start' : 'middle'}">${i / 4}</text>`);
+    }
+    const mx = (mine - first + .5) * bw, mh = (st.bins[mine] || 0) / max * (BASE - TOP);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.innerHTML = `${bars.join('')}
       <line x1="0" x2="${W}" y1="${BASE}" y2="${BASE}" stroke="var(--line)"/>
-      <line x1="${X(g)}" x2="${X(g)}" y1="${BASE}" y2="${Y(g)}" stroke="var(--text)" stroke-width="1.5"/>
-      <circle cx="${X(g)}" cy="${Y(g)}" r="5" fill="var(--text)" stroke="var(--card)" stroke-width="2"/>
-      <line id="hair" y1="${TOP - 8}" y2="${BASE}" stroke="var(--muted)" stroke-dasharray="2 3" visibility="hidden"/>
-      ${label(lo, lo.toFixed(1), 'start')}${label(d.mean, `Avg ${d.mean.toFixed(2)}`, 'middle')}${label(HI, HI, 'end')}`;
-    const t = topPct(g, d);
-    svg.setAttribute('aria-label', `Your unweighted GPA ${g.toFixed(2)} is in the top ${t} percent`);
-    document.getElementById('rank').innerHTML =
-      `<strong>Top ${t} %</strong><span>Unweighted · ${d.n ? `${d.n} saved results` : 'estimated distribution'}</span>`;
-    view = { lo, d };
+      <text class="you" x="${mx.toFixed(1)}" y="${(BASE - mh - 6).toFixed(1)}" text-anchor="middle">You</text>
+      ${labels.join('')}`;
+    svg.setAttribute('aria-label', `Histogram of ${st.n} unweighted GPAs in ${BIN} steps. Yours is in ${range(mine)}.`);
   }
-
-  svg.addEventListener('pointermove', e => {
-    const r = svg.getBoundingClientRect();
-    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-    const v = view.lo + f * (HI - view.lo);
-    const hair = svg.getElementById('hair');
-    hair.setAttribute('x1', f * W); hair.setAttribute('x2', f * W); hair.setAttribute('visibility', 'visible');
-    tip.hidden = false;
-    tip.style.left = `${e.clientX - curve.getBoundingClientRect().left}px`;
-    tip.textContent = `${v.toFixed(2)} · Top ${topPct(v, view.d)} %`;
-  });
-  svg.addEventListener('pointerleave', () => { tip.hidden = true; svg.getElementById('hair')?.setAttribute('visibility', 'hidden'); });
 
   document.querySelector('main').addEventListener('input', update);
   update();
@@ -281,8 +265,8 @@
   // Self-check with sample grades: 3.94 unweighted, 4.07 weighted. P must be ignored.
   const fall = [['B+','CP'],['A-','ADV'],['A+','CP'],['A','ADV'],['A','HON'],['A+','CP'],['P','CP']].map(([grade, level]) => ({ grade, level }));
   console.assert(gpa(fall, false).toFixed(2) === '3.94' && gpa(fall, true).toFixed(2) === '4.07', 'gpa self-check');
-  // At the mean you are top 50 %; one sd above, top 16 %.
-  console.assert(topPct(3.72, EST) === 50 && topPct(3.72 + 0.35, EST) === 16, 'percentile self-check');
+  // Bins: 3.75 opens a bin, 3.74 is in the one below, 4.33 is in the top bin.
+  console.assert(binOf(3.75) === 15 && binOf(3.74) === 14 && binOf(4.33) === 17 && pct(24, 25) === 96, 'rank self-check');
 </script>
 </body>
 </html>

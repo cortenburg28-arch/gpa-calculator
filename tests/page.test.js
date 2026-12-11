@@ -26,7 +26,9 @@ async function post(body) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const calls = [];
+    const calls = [], errors = [];
+    page.on('console', m => { if (m.type() === 'error' || m.type() === 'assert') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(e.message));
     page.on('request', r => { if (r.url().includes('save.php')) calls.push(r.method()); });
     await page.goto(BASE + '/index.html');
     await page.click('label[for=year-2027]');
@@ -43,6 +45,25 @@ async function post(body) {
     await sleep(500);
     const posts = calls.filter(m => m === 'POST').length;
     check(posts === 1, `Add button sends exactly one POST (saw ${posts}; all calls: ${calls.join(',')})`);
+    check((await page.textContent('#rank figcaption')).trim() === '1 response so far', 'under 20 responses only the count is shown');
+    check(await page.isHidden('#rank svg'), 'no histogram under 20 responses');
+
+    // 24 more students below this one, then the same browser adds again (same id, so still one row).
+    for (let i = 0; i < 24; i++) {
+      await post({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, year: '2028', levels: ['CP', 'CP', 'CP', 'HON', 'HON', 'ADV'],
+                   gpa: +(2.5 + 0.07 * i).toFixed(2), weighted: +(2.6 + 0.07 * i).toFixed(2) });
+    }
+    await page.reload();
+    await page.click('#calc');
+    await page.click('#add');
+    await page.waitForFunction(() => document.getElementById('add').textContent.startsWith('Added'));
+    await page.waitForSelector('#rank svg:not([hidden])');
+    const cap = (await page.textContent('#rank figcaption')).trim();
+    check(cap.startsWith('Higher than 96% of 25 responses'), `page shows 96% (${cap})`);
+    const bars = await page.$$eval('#rank svg rect', rs => rs.map(r => r.getAttribute('fill-opacity')));
+    check(bars.filter(o => o === '1').length === 1 && bars.at(-1) === '1', `exactly one bar marked, the top bin (${bars.length} bars)`);
+    await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
+    check(errors.length === 0, `no console errors or failed self-checks (${errors.join(' | ')})`);
   } finally {
     await browser.close();
     server.kill();
