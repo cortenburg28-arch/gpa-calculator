@@ -2,19 +2,24 @@
 
 A minimal GPA calculator for Pomfret School students, live at [christophortenburg.de/gpa](https://christophortenburg.de/gpa/).
 
-Pick your class year, enter six classes with level (CP, HON, ADV) and grade, then press Calculate. You get your weighted and unweighted GPA and a bell curve showing where you stand.
+Pick your class year, enter six classes with level (CP, HON, ADV) and grade, then press Calculate. You get your unweighted and weighted GPA side by side. Calculate runs only in the browser and sends nothing.
+
+The page doubles as a voluntary response survey. Under the result, pick whether these are term or final grades and press "Add my GPA to the study (anonymous)". Only that button sends anything. After adding, you see how your unweighted GPA ranks among saved responses ("Higher than P% of N responses") over a histogram in 0.25-wide bins with your bin marked. Until there are 20 responses it shows only the count.
 
 ## How it calculates
 
-- Grade points follow the Pomfret School Profile 2026–27: A+ 4.33, A 4.00, A- 3.67, B+ 3.33, B 3.00, B- 2.67, C+ 2.33, C 2.00, C- 1.67, D+ 1.33, D 1.00, D- 0.67, F 0.
+- Grade points follow the Pomfret School Profile 2026–27: A+ 4.33, A 4.00, A- 3.67, B+ 3.33, B 3.00, B- 2.67, C+ 2.33, C 2.00, C- 1.67, D+ 1.33, D 1.00, D- 0.67, E 0 (the failing grade, labelled E).
 - Weighted GPA adds +0.15 for Honors and +0.30 for Advanced courses, per the Griffin Guide.
 - Pass (P) does not count toward the GPA.
-- The bell curve uses the unweighted GPA. With fewer than 10 saved results it uses an estimate (mean 3.72, spread 0.35); after that it uses the saved results.
+- The rank uses the unweighted GPA: P = 100 × (saved GPAs strictly below yours) / (all saved GPAs, yours included), rounded.
 
 ## Files
 
 - `index.html`: the whole page (HTML, CSS, JavaScript, no dependencies). Inputs are kept in the browser's localStorage.
-- `save.php`: POST stores one anonymous result per random browser id in `data/gpa.sqlite` (class year, levels, GPA, weighted GPA, time). GET returns count, mean and standard deviation. No names, grades or IP addresses are stored.
+- `save.php`: POST stores one anonymous result per random browser id in `data/gpa.sqlite` (class year, levels, GPA, weighted GPA, grade basis term or final, time of the latest save and of the first save). Adding again from the same browser updates the row and keeps the first save time. GET returns `n` and `bins` (counts in 0.25-wide bins of unweighted GPA); GET `?gpa=X` also returns `below`, the count strictly below X. No names, grades or IP addresses are stored. Rows saved before `first_saved_at` and `grade_basis` existed have NULL there.
 - `.htaccess`, `data/.htaccess`: only `index.html` and `save.php` are reachable; the database folder is blocked.
+
+- `vercel.json`, `.vercelignore`: for serving the page from Vercel. `/save.php` is rewritten to the Apache copy at christophortenburg.de, and the PHP source and data folder are not deployed.
+- `tests/`: `php tests/save.test.php` checks save.php against a temporary database; `node tests/page.test.js` (needs the `playwright` package) checks the page in a browser. Neither touches `data/`.
 
 Runs on any Apache host with PHP 8 and the `pdo_sqlite` extension.
