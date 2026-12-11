@@ -39,6 +39,10 @@ async function post(body) {
     await sleep(500);
     check(calls.length === 0, `Calculate makes no request to save.php (saw ${calls.length})`);
     check(await page.isVisible('#add'), 'Add button is shown after Calculate');
+    check(await page.isDisabled('#add'), 'Add waits until term or final is chosen');
+    await page.click('label[for=basis-final]');
+    check(await page.isEnabled('#add') && await page.isVisible('#result'), 'choosing final enables Add and keeps the result');
+    check(calls.length === 0, 'choosing term or final makes no request');
 
     await page.click('#add');
     await page.waitForFunction(() => document.getElementById('add').textContent.startsWith('Added'));
@@ -51,7 +55,7 @@ async function post(body) {
     // 24 more students below this one, then the same browser adds again (same id, so still one row).
     for (let i = 0; i < 24; i++) {
       await post({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, year: '2028', levels: ['CP', 'CP', 'CP', 'HON', 'HON', 'ADV'],
-                   gpa: +(2.5 + 0.07 * i).toFixed(2), weighted: +(2.6 + 0.07 * i).toFixed(2) });
+                   gpa: +(2.5 + 0.07 * i).toFixed(2), weighted: +(2.6 + 0.07 * i).toFixed(2), basis: 'term' });
     }
     await page.reload();
     await page.click('#calc');

@@ -57,6 +57,7 @@
   #add:hover:not(:disabled) { background: var(--fill); }
   #add:disabled { color: var(--muted); cursor: default; }
   #add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #basis { margin-top: var(--s4); text-align: left; }
   #study .note { margin: var(--s2) 0 0; color: var(--muted); font-size: 13px; }
 
   #result { margin-top: var(--s6); text-align: center; font-variant-numeric: tabular-nums; }
@@ -96,6 +97,10 @@
       <p class="label">Weighted GPA</p>
       <p id="unweighted"></p>
       <section id="study" hidden>
+        <div id="basis">
+          <p class="label">These grades are</p>
+          <div class="seg" role="radiogroup" aria-label="These grades are"></div>
+        </div>
         <button id="add">Add my GPA to the study (anonymous)</button>
         <p class="note">Saves your class year, course levels and both GPAs. No names, grades or IP address.</p>
       </section>
@@ -137,6 +142,9 @@
   try { saved = JSON.parse(localStorage.getItem('gpa')) || {}; } catch {}
 
   document.querySelector('#year .seg').innerHTML = radios('year', YEARS, saved.year);
+  // Term grades and final grades are different measurements, so each response records which one it is.
+  document.querySelector('#basis .seg').innerHTML = [['term', 'Term grades'], ['final', 'Final grades']].map(([v, text]) =>
+    `<input type="radio" name="basis" id="basis-${v}" value="${v}"${v === saved.basis ? ' checked' : ''}><label for="basis-${v}">${text}</label>`).join('');
   const list = document.getElementById('list');
   for (let i = 0; i < 6; i++) {
     const r = saved.rows?.[i] || {};
@@ -156,6 +164,7 @@
   const read = () => ({
     id,
     year: document.querySelector('[name=year]:checked')?.value,
+    basis: document.querySelector('[name=basis]:checked')?.value,
     rows: [...list.children].map(li => ({
       name: li.querySelector('input').value,
       level: li.querySelector('.seg input:checked').value,
@@ -190,19 +199,26 @@
     rank.hidden = true;
     current = u === null ? null : { s, u, w };
     study.hidden = !current;
-    add.disabled = false;
-    add.textContent = ADD;
+    resetAdd();
     reveal();
   });
+
+  // The Add button waits for term or final; changing it after adding lets the student add again (same id, so it updates).
+  function resetAdd() {
+    add.disabled = !read().basis;
+    add.textContent = ADD;
+  }
 
   // Only this button posts to save.php, and only after the student chooses to.
   add.addEventListener('click', async () => {
     if (!current) return;
     const { s, u, w } = current;
+    const basis = read().basis;
+    if (!basis) return;
     add.disabled = true;
     add.textContent = 'Adding…';
     try {
-      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w }) });
+      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w, basis }) });
       if (!r.ok) throw new Error(r.status);
     } catch {
       add.disabled = false;
@@ -259,7 +275,12 @@
     svg.setAttribute('aria-label', `Histogram of ${st.n} unweighted GPAs in ${BIN} steps. Yours is in ${range(mine)}.`);
   }
 
-  document.querySelector('main').addEventListener('input', update);
+  // Choosing term or final only affects what gets added, so it keeps the result on screen.
+  document.querySelector('main').addEventListener('input', e => {
+    if (e.target.name !== 'basis') return update();
+    localStorage.setItem('gpa', JSON.stringify(read()));
+    resetAdd();
+  });
   update();
 
   // Self-check with sample grades: 3.94 unweighted, 4.07 weighted. P must be ignored.

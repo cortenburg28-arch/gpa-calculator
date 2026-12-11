@@ -16,7 +16,8 @@ function req($method, $url, $body = null) {
   return json_decode(file_get_contents($url, false, $ctx), true);
 }
 $uuid = fn($i) => sprintf('%08x-0000-4000-8000-%012x', $i, $i);
-$row = fn($i, $gpa, $extra = []) => ['id' => $uuid($i), 'year' => '2027', 'levels' => ['CP', 'CP', 'HON', 'HON', 'ADV', 'ADV'], 'gpa' => $gpa, 'weighted' => $gpa + 0.15] + $extra;
+$row = fn($i, $gpa, $extra = []) => $extra + ['id' => $uuid($i), 'year' => '2027', 'levels' => ['CP', 'CP', 'HON', 'HON', 'ADV', 'ADV'], 'gpa' => $gpa, 'weighted' => $gpa + 0.15, 'basis' => 'term'];
+$db = fn() => new PDO("sqlite:$dir/data/gpa.sqlite");
 
 try {
   // Rank: 25 seeded rows with distinct GPAs, the top one is 4.18.
@@ -30,6 +31,34 @@ try {
   $low = req('GET', "$base?gpa=2.5");
   check($low['below'] === 0, 'below is 0 for the lowest GPA');
   check(!isset(req('GET', $base)['below']), 'no below without ?gpa');
+
+  // Same id twice: first_saved_at stays, saved_at moves, the rest is updated.
+  check(req('POST', $base, $row(100, 3.5))['ok'] ?? false, 'first post');
+  $first = $db()->query("SELECT * FROM results WHERE id = '{$uuid(100)}'")->fetch(PDO::FETCH_ASSOC);
+  sleep(2); // saved_at has one-second resolution
+  check(req('POST', $base, $row(100, 3.6, ['basis' => 'final']))['ok'] ?? false, 'second post, same id');
+  $second = $db()->query("SELECT * FROM results WHERE id = '{$uuid(100)}'")->fetch(PDO::FETCH_ASSOC);
+  check($first['first_saved_at'] !== null && $second['first_saved_at'] === $first['first_saved_at'], "first_saved_at unchanged ({$first['first_saved_at']} -> {$second['first_saved_at']})");
+  check($second['saved_at'] > $first['saved_at'], "saved_at moved ({$first['saved_at']} -> {$second['saved_at']})");
+  check($first['grade_basis'] === 'term' && $second['grade_basis'] === 'final' && $second['gpa'] == 3.6, 'grade_basis and gpa updated');
+  check($db()->query("SELECT count(*) FROM results WHERE id = '{$uuid(100)}'")->fetchColumn() == 1, 'still one row for that id');
+  check((req('POST', $base, array_diff_key($row(101, 3.5), ['basis' => 0]))['ok'] ?? null) === false, 'post without grade basis is refused');
+  check((req('POST', $base, $row(101, 3.5, ['basis' => 'midterm']))['ok'] ?? null) === false, 'post with another grade basis is refused');
+
+  // Migration: a table in the old layout gets the two columns and keeps its rows.
+  unlink("$dir/data/gpa.sqlite");
+  $old = $db();
+  $old->exec('CREATE TABLE results (id TEXT PRIMARY KEY, class_of TEXT, levels TEXT, gpa REAL, weighted_gpa REAL, saved_at TEXT)');
+  $old->exec("INSERT INTO results VALUES ('{$uuid(200)}', '2029', 'CP,CP,CP,CP,CP,CP', 3.1, 3.1, '2026-11-01 10:00:00')");
+  $old = null;
+  check(req('GET', $base)['n'] === 1, 'old table still readable');
+  $cols = array_column($db()->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+  check(in_array('first_saved_at', $cols) && in_array('grade_basis', $cols), 'columns added: ' . implode(',', $cols));
+  check(req('POST', $base, $row(200, 3.2))['ok'] ?? false, 'old row can be updated');
+  $r = $db()->query("SELECT * FROM results WHERE id = '{$uuid(200)}'")->fetch(PDO::FETCH_ASSOC);
+  check($r['first_saved_at'] === null && $r['saved_at'] > '2026-11-01 10:00:00' && $r['gpa'] == 3.2, 'old row: first save time stays unknown, saved_at moves');
+  check(req('POST', $base, $row(201, 3.3))['ok'] ?? false, 'new row after migration');
+  check($db()->query("SELECT first_saved_at IS NOT NULL FROM results WHERE id = '{$uuid(201)}'")->fetchColumn() == 1, 'new row after migration gets first_saved_at');
 } finally {
   proc_terminate($server);
   array_map('unlink', glob("$dir/data/*"));
