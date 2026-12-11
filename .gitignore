@@ -1,0 +1,4 @@
+# Saved results live only on the server.
+data/*.sqlite
+*-alt.*
+.DS_Store

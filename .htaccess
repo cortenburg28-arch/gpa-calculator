@@ -1,0 +1,9 @@
+# Only index.html and save.php are reachable; "gpa" lets /gpa redirect to /gpa/.
+Options -Indexes
+<FilesMatch ".">
+  Require all denied
+</FilesMatch>
+<FilesMatch "^((index\.html|save\.php)|gpa)$">
+  Require all granted
+</FilesMatch>
+RedirectMatch 403 ^/gpa/data(/|$)
