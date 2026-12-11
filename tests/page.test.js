@@ -35,8 +35,13 @@ async function post(body) {
     const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
     for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
 
+    const opts = await page.$$eval('#list li:first-child option', os => os.map(o => o.value));
+    check(opts.includes('E') && !opts.includes('F'), 'failing grade is labelled E, not F');
     await page.click('#calc');
     await sleep(500);
+    const [uw, wt] = await page.$$eval('#uw, #wt', es => es.map(e => ({ text: e.textContent, size: getComputedStyle(e).fontSize, top: e.getBoundingClientRect().top })));
+    check(uw.text === '4.33' && wt.text === '4.33', `both GPAs shown (${uw.text}, ${wt.text})`);
+    check(uw.size === wt.size && uw.top === wt.top, `side by side at equal size (${uw.size}/${wt.size}, top ${uw.top}/${wt.top})`);
     check(calls.length === 0, `Calculate makes no request to save.php (saw ${calls.length})`);
     check(await page.isVisible('#add'), 'Add button is shown after Calculate');
     check(await page.isDisabled('#add'), 'Add waits until term or final is chosen');
@@ -64,9 +69,16 @@ async function post(body) {
     await page.waitForSelector('#rank svg:not([hidden])');
     const cap = (await page.textContent('#rank figcaption')).trim();
     check(cap.startsWith('Higher than 96% of 25 responses'), `page shows 96% (${cap})`);
+    check(cap.endsWith('Unweighted GPA'), 'rank is labelled unweighted');
     const bars = await page.$$eval('#rank svg rect', rs => rs.map(r => r.getAttribute('fill-opacity')));
     check(bars.filter(o => o === '1').length === 1 && bars.at(-1) === '1', `exactly one bar marked, the top bin (${bars.length} bars)`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sleep(200);
+    await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result-phone.png'), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
+    const self = await page.evaluate(() => [gpa(fall, false).toFixed(2), gpa(fall, true).toFixed(2)]);
+    check(self[0] === '3.94' && self[1] === '4.07', `gpa self-check: ${self.join(' / ')} (want 3.94 / 4.07)`);
     check(errors.length === 0, `no console errors or failed self-checks (${errors.join(' | ')})`);
   } finally {
     await browser.close();

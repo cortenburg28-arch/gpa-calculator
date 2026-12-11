@@ -58,13 +58,15 @@
   #add:disabled { color: var(--muted); cursor: default; }
   #add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #basis { margin-top: var(--s4); text-align: left; }
+  #result #basis .label { margin: 0 0 var(--s2) var(--s3); font-size: 13px; }
   #study .note { margin: var(--s2) 0 0; color: var(--muted); font-size: 13px; }
 
   #result { margin-top: var(--s6); text-align: center; font-variant-numeric: tabular-nums; }
-  #gpa { font: 600 clamp(72px, 22vw, 96px)/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; letter-spacing: -.04em; }
+  /* Unweighted and weighted side by side at the same size, so neither reads as the headline number. */
+  #gpas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+  #gpas .num { font: 600 clamp(48px, 15vw, 72px)/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; letter-spacing: -.04em; }
   #result .label { margin: var(--s2) 0 0; font-size: 15px; }
-  #unweighted { margin: var(--s3) 0 0; font-size: 17px; }
-  #unweighted span { color: var(--muted); }
+  #allpass { margin: var(--s3) 0 0; }
 
   #rank { position: relative; margin: var(--s5) 0 0; padding: var(--s3); background: var(--card); border-radius: var(--radius); }
   #rank svg { display: block; width: 100%; height: auto; overflow: visible; margin-top: var(--s3); }
@@ -93,9 +95,11 @@
     <ul id="list"></ul>
     <button id="calc" disabled>Calculate</button>
     <section id="result" aria-live="polite" hidden>
-      <div id="gpa"></div>
-      <p class="label">Weighted GPA</p>
-      <p id="unweighted"></p>
+      <div id="gpas">
+        <div><div class="num" id="uw"></div><p class="label">Unweighted GPA</p></div>
+        <div><div class="num" id="wt"></div><p class="label">Weighted GPA</p></div>
+      </div>
+      <p id="allpass" hidden>All Pass</p>
       <section id="study" hidden>
         <div id="basis">
           <p class="label">These grades are</p>
@@ -120,9 +124,9 @@
   </li>
 </template>
 <script>
-  // Pomfret School Profile 2026-27: A+ is highest, D- lowest passing, unweighted scale.
+  // Pomfret School Profile 2026-27: A+ is highest, D- lowest passing, unweighted scale. The failing grade is labelled E (0 points).
   const POINTS = { 'A+': 4.33, 'A': 4.00, 'A-': 3.67, 'B+': 3.33, 'B': 3.00, 'B-': 2.67,
-                   'C+': 2.33, 'C': 2.00, 'C-': 1.67, 'D+': 1.33, 'D': 1.00, 'D-': 0.67, 'F': 0 };
+                   'C+': 2.33, 'C': 2.00, 'C-': 1.67, 'D+': 1.33, 'D': 1.00, 'D-': 0.67, 'E': 0 };
   const LEVELS = ['CP', 'HON', 'ADV'];
   const YEARS = ['2027', '2028', '2029', '2030'];
   // Griffin Guide (9.29.26) p. 23–25: bonus added per course for the weighted GPA.
@@ -154,7 +158,7 @@
     li.querySelector('.seg').innerHTML = radios(`lvl${i}`, LEVELS, r.level || 'CP');
     li.querySelector('select').innerHTML = '<option value="">–</option>' +
       Object.keys(POINTS).concat('P').map(g => `<option>${g}</option>`).join('');
-    li.querySelector('select').value = r.grade || '';
+    li.querySelector('select').value = r.grade === 'F' ? 'E' : r.grade || ''; // F was the old label for E
     list.append(li);
   }
 
@@ -194,8 +198,9 @@
     const s = read();
     const u = gpa(s.rows, false), w = gpa(s.rows, true);
     result.hidden = false;
-    document.getElementById('gpa').textContent = u === null ? '–' : w.toFixed(2);
-    document.getElementById('unweighted').innerHTML = u === null ? 'All Pass' : `<span>Unweighted</span> ${u.toFixed(2)}`;
+    document.getElementById('uw').textContent = u === null ? '–' : u.toFixed(2);
+    document.getElementById('wt').textContent = u === null ? '–' : w.toFixed(2);
+    document.getElementById('allpass').hidden = u !== null;
     rank.hidden = true;
     current = u === null ? null : { s, u, w };
     study.hidden = !current;
@@ -251,7 +256,7 @@
       cap.innerHTML = `<strong>${st.n} response${st.n === 1 ? '' : 's'} so far</strong>`;
       return;
     }
-    cap.innerHTML = `<strong>Higher than ${pct(st.below, st.n)}% of ${st.n} responses</strong>`;
+    cap.innerHTML = `<strong>Higher than ${pct(st.below, st.n)}% of ${st.n} responses</strong><span>Unweighted GPA</span>`;
     svg.toggleAttribute('hidden', false);
     const W = svg.getBoundingClientRect().width; // real pixel width so the 11px labels stay 11px on phones
     const TOP = 20, BASE = 110, H = 130;
