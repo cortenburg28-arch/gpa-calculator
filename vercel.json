@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/save.php", "destination": "https://christophortenburg.de/gpa/save.php" }
+  ]
+}
