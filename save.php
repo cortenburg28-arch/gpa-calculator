@@ -45,9 +45,22 @@ $valid = is_array($d)
   && in_array($d['basis'] ?? null, ['term', 'final'], true);
 if (!$valid) { http_response_code(400); exit('{"ok":false}'); }
 
+// Flood cap: a new id is refused while 60 or more rows were first saved in the last 60 seconds.
+// Updates to an existing id always go through. BEGIN IMMEDIATE takes the write lock first,
+// so two requests can't both read 59 and both insert.
+$db->exec('BEGIN IMMEDIATE');
+$exists = $db->prepare('SELECT 1 FROM results WHERE id = ?');
+$exists->execute([$d['id']]);
+if (!$exists->fetchColumn()
+    && $db->query("SELECT count(*) FROM results WHERE first_saved_at > datetime('now', '-60 seconds')")->fetchColumn() >= 60) {
+  $db->exec('ROLLBACK');
+  http_response_code(429);
+  exit('{"ok":false}');
+}
 $db->prepare("INSERT INTO results (id, class_of, levels, gpa, weighted_gpa, grade_basis, saved_at, first_saved_at)
   VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   ON CONFLICT(id) DO UPDATE SET class_of = excluded.class_of, levels = excluded.levels, gpa = excluded.gpa,
     weighted_gpa = excluded.weighted_gpa, grade_basis = excluded.grade_basis, saved_at = excluded.saved_at")
    ->execute([$d['id'], $d['year'], implode(',', $levels), round($d['gpa'], 2), round($d['weighted'], 2), $d['basis']]);
+$db->exec('COMMIT');
 echo '{"ok":true}';

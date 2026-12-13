@@ -15,6 +15,12 @@ function req($method, $url, $body = null) {
   $ctx = stream_context_create(['http' => ['method' => $method, 'header' => 'Content-Type: application/json', 'content' => $body === null ? '' : json_encode($body), 'ignore_errors' => true]]);
   return json_decode(file_get_contents($url, false, $ctx), true);
 }
+// Same request, returning the HTTP status code instead of the body.
+function status($method, $url, $body = null) {
+  $ctx = stream_context_create(['http' => ['method' => $method, 'header' => 'Content-Type: application/json', 'content' => $body === null ? '' : json_encode($body), 'ignore_errors' => true]]);
+  file_get_contents($url, false, $ctx);
+  return (int)explode(' ', $http_response_header[0])[1];
+}
 $uuid = fn($i) => sprintf('%08x-0000-4000-8000-%012x', $i, $i);
 $row = fn($i, $gpa, $extra = []) => $extra + ['id' => $uuid($i), 'year' => '2027', 'levels' => ['CP', 'CP', 'HON', 'HON', 'ADV', 'ADV'], 'gpa' => $gpa, 'weighted' => $gpa + 0.15, 'basis' => 'term'];
 $db = fn() => new PDO("sqlite:$dir/data/gpa.sqlite");
@@ -59,6 +65,20 @@ try {
   check($r['first_saved_at'] === null && $r['saved_at'] > '2026-11-01 10:00:00' && $r['gpa'] == 3.2, 'old row: first save time stays unknown, saved_at moves');
   check(req('POST', $base, $row(201, 3.3))['ok'] ?? false, 'new row after migration');
   check($db()->query("SELECT first_saved_at IS NOT NULL FROM results WHERE id = '{$uuid(201)}'")->fetchColumn() == 1, 'new row after migration gets first_saved_at');
+
+  // Flood cap: 60 new ids within a minute fill it, the 61st new id gets 429, updates still work.
+  unlink("$dir/data/gpa.sqlite");
+  $codes = [];
+  for ($i = 0; $i < 60; $i++) $codes[] = status('POST', $base, $row(300 + $i, 3.0));
+  check(count(array_filter($codes, fn($c) => $c === 200)) === 60, '60 new ids in a minute all save');
+  check(status('POST', $base, $row(400, 3.0)) === 429, '61st new id gets 429');
+  check((req('POST', $base, $row(401, 3.0))['ok'] ?? null) === false, '429 body is {"ok":false}');
+  check($db()->query('SELECT count(*) FROM results')->fetchColumn() == 60, 'refused ids were not stored');
+  check(status('POST', $base, $row(310, 3.4)) === 200, 'update to an existing id still works while capped');
+  check($db()->query("SELECT gpa FROM results WHERE id = '{$uuid(310)}'")->fetchColumn() == 3.4, 'the update was stored');
+  // Rows first saved more than 60 seconds ago don't count.
+  $db()->exec("UPDATE results SET first_saved_at = datetime('now', '-61 seconds')");
+  check(status('POST', $base, $row(402, 3.0)) === 200, 'new id saves again once the minute has passed');
 } finally {
   proc_terminate($server);
   array_map('unlink', glob("$dir/data/*"));
