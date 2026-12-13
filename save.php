@@ -12,8 +12,12 @@ $db->exec('CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, class_of TEX
 // Tables made before first_saved_at, grade_basis and source existed get the columns added; their old rows keep NULL there
 // (the first save time of those rows was overwritten and is unknown).
 $cols = array_column($db->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+// Two requests can both see a column missing; the one that loses the race gets "duplicate column", which is fine.
 foreach (['first_saved_at', 'grade_basis', 'source'] as $c) {
-  if (!in_array($c, $cols, true)) $db->exec("ALTER TABLE results ADD COLUMN $c TEXT");
+  if (!in_array($c, $cols, true)) {
+    try { $db->exec("ALTER TABLE results ADD COLUMN $c TEXT"); }
+    catch (PDOException $e) { if (!str_contains($e->getMessage(), 'duplicate column')) throw $e; }
+  }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -37,12 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit('{"ok
 $d = json_decode(file_get_contents('php://input', false, null, 0, 2000), true);
 $levels = $d['levels'] ?? null;
 $valid = is_array($d)
-  && is_string($d['id'] ?? null) && preg_match('/^[0-9a-f-]{36}$/', $d['id'])
+  && is_string($d['id'] ?? null) && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $d['id'])
   && in_array($d['year'] ?? null, ['2027', '2028', '2029', '2030'], true)
   && is_array($levels) && count($levels) === 6
   && !array_filter($levels, fn($l) => !in_array($l, ['CP', 'HON', 'ADV'], true))
-  && is_numeric($d['gpa'] ?? null) && $d['gpa'] >= 0 && $d['gpa'] <= 4.33
-  && is_numeric($d['weighted'] ?? null) && $d['weighted'] <= 4.63
+  // The page sends unrounded sums (six A+ in ADV is 4.630000000000001), so the upper bounds get the same 0.005 slack.
+  && is_numeric($d['gpa'] ?? null) && $d['gpa'] >= 0 && $d['gpa'] <= 4.335
+  && is_numeric($d['weighted'] ?? null) && $d['weighted'] <= 4.635
   && in_array($d['basis'] ?? null, ['term', 'final'], true);
 // Consistency: weighted minus unweighted is the average bonus, so it lies between 0 and the largest bonus
 // among the levels sent (CP 0, HON 0.15, ADV 0.30). 0.005 slack covers rounding.

@@ -1,11 +1,11 @@
 <?php
 // CSV export of every saved row, for the statistics project.
 // Only answers when ?key= matches the secret in data/export_key.txt, a file that is never committed or deployed to Vercel.
-// A missing or empty key file, or a missing or wrong key, gets 403.
+// A missing key file, one shorter than 16 characters (too easy to guess), or a missing or wrong key, gets 403.
 $file = __DIR__ . '/data/export_key.txt';
 $secret = is_file($file) ? trim((string)file_get_contents($file)) : '';
 $key = $_GET['key'] ?? null;
-if ($secret === '' || !is_string($key) || !hash_equals($secret, $key)) {
+if (strlen($secret) < 16 || !is_string($key) || !hash_equals($secret, $key)) {
   http_response_code(403);
   header('Content-Type: text/plain');
   exit("Forbidden\n");
