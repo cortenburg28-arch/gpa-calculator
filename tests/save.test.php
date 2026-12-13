@@ -186,10 +186,12 @@ try {
   check($c === 200, "right key: 200 (got $c)");
   check(str_contains($h, 'Content-Type: text/csv') && str_contains($h, 'no-store'), 'right key: served as CSV, not cached');
   $lines = array_map(fn($l) => str_getcsv($l, ',', '"', ''), explode("\n", trim($b)));
-  check($lines[0] === ['id', 'class_of', 'levels', 'gpa', 'weighted_gpa', 'saved_at', 'first_saved_at', 'grade_basis', 'source'], 'CSV header: ' . implode(',', $lines[0]));
+  // The id is left out: it is what lets a browser overwrite its own row, so a shared CSV must not carry it.
+  check($lines[0] === ['class_of', 'levels', 'gpa', 'weighted_gpa', 'saved_at', 'first_saved_at', 'grade_basis', 'source'], 'CSV header has no id: ' . implode(',', $lines[0]));
+  check(!str_contains($b, $uuid(310)) && !preg_match('/[0-9a-f]{8}-[0-9a-f]{4}-/', $b), 'no id appears anywhere in the CSV');
   check(count($lines) === $n + 1, "CSV has every row ($n rows, got " . (count($lines) - 1) . ')');
-  $r310 = array_values(array_filter($lines, fn($l) => $l[0] === $uuid(310)))[0] ?? [];
-  check(($r310[2] ?? '') === 'CP,CP,HON,HON,ADV,ADV' && ($r310[3] ?? '') == 3.4, 'levels with commas survive as one CSV field');
+  $r310 = array_values(array_filter($lines, fn($l) => ($l[2] ?? '') == 3.4))[0] ?? []; // the only row at 3.4
+  check(($r310[1] ?? '') === 'CP,CP,HON,HON,ADV,ADV', 'levels with commas survive as one CSV field');
   check($db()->query('SELECT count(*) FROM results')->fetchColumn() == $n, 'export changed nothing');
   unlink("$dir/data/gpa.sqlite");
   [$c, $b] = get("$exp?key=$secret");
