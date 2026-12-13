@@ -31,6 +31,8 @@ async function post(body) {
     page.on('pageerror', e => errors.push(e.message));
     page.on('request', r => { if (r.url().includes('save.php')) { calls.push(r.method()); if (r.method() === 'POST') bodies.push(JSON.parse(r.postData())); } });
     await page.goto(BASE + '/index.html?s=r');
+    check((await page.textContent('main > p.intro')).trim() === 'Anonymous survey for a Pomfret statistics project.', 'survey line at the top');
+    check(await page.evaluate(() => document.querySelector('main').firstElementChild.classList.contains('intro')), 'survey line is the first thing on the page');
     await page.click('label[for=year-2027]');
     const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
     for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
@@ -71,6 +73,9 @@ async function post(body) {
     const cap = (await page.textContent('#rank figcaption')).trim();
     check(cap.startsWith('Higher than 96% of 25 responses'), `page shows 96% (${cap})`);
     check(cap.endsWith('Unweighted GPA'), 'rank is labelled unweighted');
+    const under = await page.$$eval('#rank figcaption > *', es => es.map(e => [e.tagName, e.textContent]));
+    check(under[0]?.[0] === 'STRONG' && under[1]?.[1] === 'Among students who chose to respond.', `"Among students who chose to respond." sits right under the rank (${JSON.stringify(under)})`);
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('#rank .who')).display) === 'block', 'that line is on its own line');
     const bars = await page.$$eval('#rank svg rect', rs => rs.map(r => r.getAttribute('fill-opacity')));
     check(bars.filter(o => o === '1').length === 1 && bars.at(-1) === '1', `exactly one bar marked, the top bin (${bars.length} bars)`);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -80,6 +85,20 @@ async function post(body) {
     await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
     const self = await page.evaluate(() => [gpa(fall, false).toFixed(2), gpa(fall, true).toFixed(2)]);
     check(self[0] === '3.94' && self[1] === '4.07', `gpa self-check: ${self.join(' / ')} (want 3.94 / 4.07)`);
+    // A failed save tells the student to reload.
+    const p3 = await browser.newPage();
+    await p3.route('**/save.php', r => r.request().method() === 'POST' ? r.fulfill({ status: 429, body: '{"ok":false}' }) : r.continue());
+    await p3.goto(BASE + '/index.html');
+    await p3.click('label[for=year-2029]');
+    for (let i = 0; i < 6; i++) await p3.selectOption(`#list li:nth-child(${i + 1}) select`, 'B');
+    await p3.click('#calc');
+    await p3.click('label[for=basis-term]');
+    await p3.click('#add');
+    await p3.waitForFunction(() => document.getElementById('add').textContent.startsWith('Could not'));
+    check(await p3.textContent('#add') === 'Could not save. Reload the page and try again.', `failed save message (${await p3.textContent('#add')})`);
+    check(await p3.isEnabled('#add'), 'Add is enabled again after a failed save');
+    await p3.close();
+
     // ?s= outside 1, 2, r becomes null; a missing one too.
     for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
       const p2 = await browser.newPage();

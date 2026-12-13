@@ -23,6 +23,7 @@
   main { max-width: 560px; margin: 0 auto; padding: var(--s7) var(--s3) var(--s6); }
 
   /* Section label sits close to its group (proximity), groups sit far apart. */
+  .intro { margin: 0 0 var(--s5) var(--s3); color: var(--muted); font-size: 15px; }
   .label { margin: 0 0 var(--s2) var(--s3); color: var(--muted); font-size: 13px; letter-spacing: -.01em; }
   #rest { margin-top: var(--s5); }
 
@@ -75,6 +76,7 @@
   #rank svg .you { fill: var(--text); font-weight: 600; }
   #rank strong { display: block; font-size: 17px; font-weight: 600; }
   #rank span { font-size: 13px; color: var(--muted); }
+  #rank .who { display: block; }
   footer { margin-top: var(--s6); text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 0; }
   @media (max-width: 420px) {
     main { padding-top: var(--s6); }
@@ -87,6 +89,7 @@
 </head>
 <body>
 <main>
+  <p class="intro">Anonymous survey for a Pomfret statistics project.</p>
   <section id="year">
     <p class="label">Class of</p>
     <div class="seg" role="radiogroup" aria-label="Class of"></div>
@@ -230,7 +233,7 @@
       if (!r.ok) throw new Error(r.status);
     } catch {
       add.disabled = false;
-      add.textContent = 'Could not save. Try again';
+      add.textContent = 'Could not save. Reload the page and try again.';
       return;
     }
     add.textContent = 'Added. Thank you';
@@ -259,7 +262,7 @@
       cap.innerHTML = `<strong>${st.n} response${st.n === 1 ? '' : 's'} so far</strong>`;
       return;
     }
-    cap.innerHTML = `<strong>Higher than ${pct(st.below, st.n)}% of ${st.n} responses</strong><span>Unweighted GPA</span>`;
+    cap.innerHTML = `<strong>Higher than ${pct(st.below, st.n)}% of ${st.n} responses</strong><span class="who">Among students who chose to respond.</span><span>Unweighted GPA</span>`;
     svg.toggleAttribute('hidden', false);
     const W = svg.getBoundingClientRect().width; // real pixel width so the 11px labels stay 11px on phones
     const TOP = 20, BASE = 110, H = 130;
