@@ -19,8 +19,11 @@ if (!is_file($path)) exit; // nothing saved yet; opening it would create an empt
 // Read-only, so the export can never create or change the table.
 $db = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
   PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY]);
-$cols = array_column($db->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+// Every column except id: the id is what lets a browser overwrite its own row through save.php,
+// so a CSV that gets shared must not carry it. Column names come from the table itself, never from the request.
+$cols = array_values(array_diff(array_column($db->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name'), ['id']));
 if (!$cols) exit;
 $out = fopen('php://output', 'w');
 fputcsv($out, $cols, ',', '"', '');
-foreach ($db->query('SELECT * FROM results ORDER BY first_saved_at, saved_at, id', PDO::FETCH_NUM) as $r) fputcsv($out, $r, ',', '"', '');
+$sql = 'SELECT ' . implode(', ', array_map(fn($c) => '"' . $c . '"', $cols)) . ' FROM results ORDER BY first_saved_at, saved_at, id';
+foreach ($db->query($sql, PDO::FETCH_NUM) as $r) fputcsv($out, $r, ',', '"', '');
