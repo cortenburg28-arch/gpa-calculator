@@ -30,6 +30,24 @@ function get($url) {
 $uuid = fn($i) => sprintf('%08x-0000-4000-8000-%012x', $i, $i);
 $row = fn($i, $gpa, $extra = []) => $extra + ['id' => $uuid($i), 'year' => '2027', 'levels' => ['CP', 'CP', 'HON', 'HON', 'ADV', 'ADV'], 'gpa' => $gpa, 'weighted' => $gpa + 0.15, 'basis' => 'term'];
 $db = fn() => new PDO("sqlite:$dir/data/gpa.sqlite");
+// Sends every request before reading any reply, so a server with several workers handles them at once.
+// Returns the HTTP status of each reply, in order.
+function burst($port, $reqs) {
+  $socks = [];
+  foreach ($reqs as $r) { $s = stream_socket_client("tcp://127.0.0.1:$port", $en, $es, 5); fwrite($s, $r); $socks[] = $s; }
+  return array_map(function ($s) { $resp = stream_get_contents($s); fclose($s); return (int)substr($resp, 9, 3); }, $socks);
+}
+$rawPost = fn($body) => "POST /save.php HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "
+  . strlen(json_encode($body)) . "\r\n\r\n" . json_encode($body);
+$rawGet = "GET /save.php HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+// A second server with 16 workers (PHP_CLI_SERVER_WORKERS; ignored on Windows) on its own temp copy, for the concurrency checks.
+$cdir = sys_get_temp_dir() . '/gpa-c-' . bin2hex(random_bytes(4));
+mkdir("$cdir/data", 0777, true);
+copy(__DIR__ . '/../save.php', "$cdir/save.php");
+$cport = $port + 50;
+$cserver = proc_open(['php', '-S', "127.0.0.1:$cport", '-t', $cdir], [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $cpipes, null, getenv() + ['PHP_CLI_SERVER_WORKERS' => '16']);
+for ($i = 0; $i < 50 && @file_get_contents("http://127.0.0.1:$cport/save.php") === false; $i++) usleep(100000);
+$cdb = fn() => new PDO("sqlite:$cdir/data/gpa.sqlite");
 
 try {
   // Rank: 25 seeded rows with distinct GPAs, the top one is 4.18.
@@ -56,6 +74,21 @@ try {
   check($db()->query("SELECT count(*) FROM results WHERE id = '{$uuid(100)}'")->fetchColumn() == 1, 'still one row for that id');
   check((req('POST', $base, array_diff_key($row(101, 3.5), ['basis' => 0]))['ok'] ?? null) === false, 'post without grade basis is refused');
   check((req('POST', $base, $row(101, 3.5, ['basis' => 'midterm']))['ok'] ?? null) === false, 'post with another grade basis is refused');
+
+  // The id must be a lowercase UUID as crypto.randomUUID makes it: nothing after it, no other shape.
+  check((req('POST', $base, $row(0, 3.5, ['id' => $uuid(102) . "\n"]))['ok'] ?? null) === false, 'id with a trailing newline is refused');
+  check((req('POST', $base, $row(0, 3.5, ['id' => str_repeat('-', 36)]))['ok'] ?? null) === false, 'id of 36 dashes is refused');
+  check((req('POST', $base, $row(0, 3.5, ['id' => '-a1b2c3d-' . substr($uuid(103), 9)]))['ok'] ?? null) === false, 'id starting with a dash is refused');
+  check((req('POST', $base, $row(0, 3.5, ['id' => 'ABCDEF01-0000-4000-8000-0000000000AB']))['ok'] ?? null) === false, 'uppercase id is refused');
+
+  // The top student: six A+ in ADV classes. The page adds in floating point, so weighted comes out as 4.630000000000001.
+  $u = $w = 0;
+  for ($i = 0; $i < 6; $i++) { $u = $u + 4.33; $w = $w + 4.33 + 0.30; }
+  $u /= 6; $w /= 6;
+  check($w > 4.63, "page arithmetic gives weighted just above 4.63 (" . json_encode($w) . ')');
+  check(req('POST', $base, $row(105, 4.33, ['levels' => array_fill(0, 6, 'ADV'), 'gpa' => $u, 'weighted' => $w]))['ok'] ?? false, 'six A+ in ADV classes, as the page sends them, saves');
+  check((req('POST', $base, $row(106, 4.33, ['levels' => array_fill(0, 6, 'ADV'), 'weighted' => 4.64]))['ok'] ?? null) === false, 'weighted 4.64 is still refused');
+  check((req('POST', $base, $row(107, 4.34, ['weighted' => 4.34]))['ok'] ?? null) === false, 'gpa 4.34 is still refused');
 
   // Consistency: weighted - gpa must lie in [0, largest bonus among the levels sent], with 0.005 slack.
   $cp = ['CP', 'CP', 'CP', 'CP', 'CP', 'CP'];
@@ -117,6 +150,20 @@ try {
   $db()->exec("UPDATE results SET first_saved_at = datetime('now', '-61 seconds')");
   check(status('POST', $base, $row(402, 3.0)) === 200, 'new id saves again once the minute has passed');
 
+  // Concurrency: 100 new ids at once still stop at 60, with no errors.
+  $codes = burst($cport, array_map(fn($i) => $rawPost($row(500 + $i, 3.0)), range(1, 100)));
+  check(count(array_filter($codes, fn($c) => $c === 200)) === 60 && count(array_filter($codes, fn($c) => $c === 429)) === 40,
+    '100 new ids at once: 60 save, 40 get 429 (' . json_encode(array_count_values($codes)) . ')');
+  check($cdb()->query('SELECT count(*) FROM results')->fetchColumn() == 60, 'and exactly 60 rows are stored');
+  // Migration under load: the first requests after deploying onto an older table all add the missing column at once.
+  $errs = [];
+  for ($round = 0; $round < 20; $round++) {
+    @unlink("$cdir/data/gpa.sqlite");
+    $cdb()->exec('CREATE TABLE results (id TEXT PRIMARY KEY, class_of TEXT, levels TEXT, gpa REAL, weighted_gpa REAL, saved_at TEXT, first_saved_at TEXT, grade_basis TEXT)');
+    $errs = array_merge($errs, array_filter(burst($cport, array_fill(0, 40, $rawGet)), fn($c) => $c !== 200));
+  }
+  check(!$errs, '20 rounds of 40 requests at once on an older table: all 200 (' . count($errs) . ' failed)');
+
   // Export: CSV only with the right key from data/export_key.txt; missing file or wrong key is 403.
   $exp = "http://127.0.0.1:$port/export.php";
   $n = (int)$db()->query('SELECT count(*) FROM results')->fetchColumn();
@@ -125,6 +172,9 @@ try {
   check(get("$exp?key=")[0] === 403 && get($exp)[0] === 403, 'no key file, empty or no key: 403');
   file_put_contents("$dir/data/export_key.txt", '');
   check(get("$exp?key=")[0] === 403, 'empty key file and empty key: 403');
+  file_put_contents("$dir/data/export_key.txt", "stats\n");
+  [$c, $b] = get("$exp?key=stats");
+  check($c === 403 && !str_contains($b, $uuid(300)), "key file shorter than 16 characters: 403 even with that key (got $c)");
   $secret = bin2hex(random_bytes(16));
   file_put_contents("$dir/data/export_key.txt", "$secret\n"); // trailing newline, as echo writes it
   [$c, $b] = get("$exp?key=wrong");
@@ -152,6 +202,8 @@ try {
   check(str_contains(file_get_contents(__DIR__ . '/../.gitignore'), 'data/export_key.txt'), '.gitignore keeps the key file out of git');
 } finally {
   proc_terminate($server);
+  proc_terminate($cserver);
+  array_map('unlink', glob("$cdir/data/*")); @unlink("$cdir/save.php"); @rmdir("$cdir/data"); @rmdir($cdir);
   array_map('unlink', glob("$dir/data/*"));
   @unlink("$dir/save.php"); @unlink("$dir/export.php"); @rmdir("$dir/data"); @rmdir($dir);
 }

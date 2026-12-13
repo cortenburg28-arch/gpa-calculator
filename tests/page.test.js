@@ -99,6 +99,22 @@ async function post(body) {
     check(await p3.isEnabled('#add'), 'Add is enabled again after a failed save');
     await p3.close();
 
+    // The top student, six A+ in ADV classes, can add a response (weighted adds up to 4.630000000000001 in floating point).
+    const p4 = await browser.newPage();
+    await p4.goto(BASE + '/index.html');
+    await p4.click('label[for=year-2030]');
+    for (let i = 0; i < 6; i++) {
+      await p4.click(`label[for=lvl${i}-ADV]`);
+      await p4.selectOption(`#list li:nth-child(${i + 1}) select`, 'A+');
+    }
+    await p4.click('#calc');
+    check(await p4.textContent('#wt') === '4.63', `six A+ in ADV show weighted 4.63 (${await p4.textContent('#wt')})`);
+    await p4.click('label[for=basis-term]');
+    await p4.click('#add');
+    await p4.waitForFunction(() => !document.getElementById('add').textContent.startsWith('Adding'));
+    check((await p4.textContent('#add')).startsWith('Added'), `six A+ in ADV classes can be added (${await p4.textContent('#add')})`);
+    await p4.close();
+
     // ?s= outside 1, 2, r becomes null; a missing one too.
     for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
       const p2 = await browser.newPage();
