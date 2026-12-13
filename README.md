@@ -19,9 +19,10 @@ Links can carry a source tag, `?s=1`, `?s=2` or `?s=r`, so responses can be spli
 
 - `index.html`: the whole page (HTML, CSS, JavaScript, no dependencies). Inputs are kept in the browser's localStorage.
 - `save.php`: POST stores one anonymous result per random browser id in `data/gpa.sqlite` (class year, levels, GPA, weighted GPA, grade basis term or final, source tag, time of the latest save and of the first save). Adding again from the same browser updates the row and keeps the first save time and the source tag. GET returns `n` and `bins` (counts in 0.25-wide bins of unweighted GPA); GET `?gpa=X` also returns `below`, the count strictly below X. A record is refused with 400 unless weighted minus unweighted GPA is between 0 and the largest bonus among the levels sent (CP 0, HON 0.15, ADV 0.30), with 0.005 slack. A new id is refused with 429 while 60 or more rows were first saved in the last 60 seconds (a flood cap); updates to an existing id always go through. No names, grades or IP addresses are stored. Rows saved before `first_saved_at`, `grade_basis` and `source` existed have NULL there.
-- `.htaccess`, `data/.htaccess`: only `index.html` and `save.php` are reachable; the database folder is blocked.
+- `export.php`: optional. GET `?key=SECRET` returns every saved row as CSV, where SECRET is the text in `data/export_key.txt` on the server. That file is never committed (it's in `.gitignore`) or deployed. A missing or empty key file, or a missing or wrong key, gets 403. To turn the export on, create the file on the server with a long random key; to turn it off, delete the file.
+- `.htaccess`, `data/.htaccess`: only `index.html`, `save.php` and `export.php` are reachable; the database folder (which holds the key file) is blocked.
 
-- `vercel.json`, `.vercelignore`: for serving the page from Vercel. `/save.php` is rewritten to the Apache copy at christophortenburg.de, and the PHP source and data folder are not deployed.
-- `tests/`: `php tests/save.test.php` checks save.php against a temporary database; `node tests/page.test.js` (needs the `playwright` package) checks the page in a browser. Neither touches `data/`.
+- `vercel.json`, `.vercelignore`: for serving the page from Vercel. `/save.php` and `/export.php` are rewritten to the Apache copies at christophortenburg.de, and the PHP source and data folder are not deployed.
+- `tests/`: `php tests/save.test.php` checks save.php and export.php against a temporary database; `node tests/page.test.js` (needs the `playwright` package) checks the page in a browser. Neither touches `data/`.
 
 Runs on any Apache host with PHP 8 and the `pdo_sqlite` extension.

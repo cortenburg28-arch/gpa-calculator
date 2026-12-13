@@ -4,6 +4,7 @@
 $dir = sys_get_temp_dir() . '/gpa-' . bin2hex(random_bytes(4));
 mkdir("$dir/data", 0777, true);
 copy(__DIR__ . '/../save.php', "$dir/save.php");
+copy(__DIR__ . '/../export.php', "$dir/export.php");
 $port = random_int(9000, 9900);
 $base = "http://127.0.0.1:$port/save.php";
 $server = proc_open(['php', '-S', "127.0.0.1:$port", '-t', $dir], [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
@@ -20,6 +21,11 @@ function status($method, $url, $body = null) {
   $ctx = stream_context_create(['http' => ['method' => $method, 'header' => 'Content-Type: application/json', 'content' => $body === null ? '' : json_encode($body), 'ignore_errors' => true]]);
   file_get_contents($url, false, $ctx);
   return (int)explode(' ', $http_response_header[0])[1];
+}
+// GET returning [status, body, headers].
+function get($url) {
+  $body = file_get_contents($url, false, stream_context_create(['http' => ['ignore_errors' => true]]));
+  return [(int)explode(' ', $http_response_header[0])[1], $body, implode("\n", $http_response_header)];
 }
 $uuid = fn($i) => sprintf('%08x-0000-4000-8000-%012x', $i, $i);
 $row = fn($i, $gpa, $extra = []) => $extra + ['id' => $uuid($i), 'year' => '2027', 'levels' => ['CP', 'CP', 'HON', 'HON', 'ADV', 'ADV'], 'gpa' => $gpa, 'weighted' => $gpa + 0.15, 'basis' => 'term'];
@@ -110,9 +116,43 @@ try {
   // Rows first saved more than 60 seconds ago don't count.
   $db()->exec("UPDATE results SET first_saved_at = datetime('now', '-61 seconds')");
   check(status('POST', $base, $row(402, 3.0)) === 200, 'new id saves again once the minute has passed');
+
+  // Export: CSV only with the right key from data/export_key.txt; missing file or wrong key is 403.
+  $exp = "http://127.0.0.1:$port/export.php";
+  $n = (int)$db()->query('SELECT count(*) FROM results')->fetchColumn();
+  [$c, $b] = get("$exp?key=anything");
+  check($c === 403 && !str_contains($b, $uuid(300)), "no key file: 403 and no data (got $c)");
+  check(get("$exp?key=")[0] === 403 && get($exp)[0] === 403, 'no key file, empty or no key: 403');
+  file_put_contents("$dir/data/export_key.txt", '');
+  check(get("$exp?key=")[0] === 403, 'empty key file and empty key: 403');
+  $secret = bin2hex(random_bytes(16));
+  file_put_contents("$dir/data/export_key.txt", "$secret\n"); // trailing newline, as echo writes it
+  [$c, $b] = get("$exp?key=wrong");
+  check($c === 403 && !str_contains($b, $uuid(300)), "wrong key: 403 and no data (got $c)");
+  check(get("$exp?key=" . substr($secret, 0, 31))[0] === 403, 'key one character short: 403');
+  check(get("$exp?key=$secret" . 'x')[0] === 403, 'key with an extra character: 403');
+  check(get("$exp?key[]=$secret")[0] === 403, 'key sent as an array: 403');
+  [$c, $b, $h] = get("$exp?key=$secret");
+  check($c === 200, "right key: 200 (got $c)");
+  check(str_contains($h, 'Content-Type: text/csv') && str_contains($h, 'no-store'), 'right key: served as CSV, not cached');
+  $lines = array_map(fn($l) => str_getcsv($l, ',', '"', ''), explode("\n", trim($b)));
+  check($lines[0] === ['id', 'class_of', 'levels', 'gpa', 'weighted_gpa', 'saved_at', 'first_saved_at', 'grade_basis', 'source'], 'CSV header: ' . implode(',', $lines[0]));
+  check(count($lines) === $n + 1, "CSV has every row ($n rows, got " . (count($lines) - 1) . ')');
+  $r310 = array_values(array_filter($lines, fn($l) => $l[0] === $uuid(310)))[0] ?? [];
+  check(($r310[2] ?? '') === 'CP,CP,HON,HON,ADV,ADV' && ($r310[3] ?? '') == 3.4, 'levels with commas survive as one CSV field');
+  check($db()->query('SELECT count(*) FROM results')->fetchColumn() == $n, 'export changed nothing');
+  unlink("$dir/data/gpa.sqlite");
+  [$c, $b] = get("$exp?key=$secret");
+  check($c === 200 && $b === '' && !file_exists("$dir/data/gpa.sqlite"), 'right key with no database yet: empty CSV, no database created');
+
+  // Deploy config: export.php stays off Vercel and is rewritten to the server.
+  check(in_array('export.php', file(__DIR__ . '/../.vercelignore', FILE_IGNORE_NEW_LINES), true), '.vercelignore lists export.php');
+  $rw = json_decode(file_get_contents(__DIR__ . '/../vercel.json'), true)['rewrites'] ?? [];
+  check(in_array(['source' => '/export.php', 'destination' => 'https://christophortenburg.de/gpa/export.php'], $rw, true), 'vercel.json rewrites /export.php to the server');
+  check(str_contains(file_get_contents(__DIR__ . '/../.gitignore'), 'data/export_key.txt'), '.gitignore keeps the key file out of git');
 } finally {
   proc_terminate($server);
   array_map('unlink', glob("$dir/data/*"));
-  @unlink("$dir/save.php"); @rmdir("$dir/data"); @rmdir($dir);
+  @unlink("$dir/save.php"); @unlink("$dir/export.php"); @rmdir("$dir/data"); @rmdir($dir);
 }
 exit($failed ? 1 : 0);
