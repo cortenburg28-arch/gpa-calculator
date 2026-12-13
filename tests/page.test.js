@@ -26,11 +26,13 @@ async function post(body) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const calls = [], errors = [];
+    const calls = [], errors = [], bodies = [];
     page.on('console', m => { if (m.type() === 'error' || m.type() === 'assert') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(e.message));
-    page.on('request', r => { if (r.url().includes('save.php')) calls.push(r.method()); });
-    await page.goto(BASE + '/index.html');
+    page.on('request', r => { if (r.url().includes('save.php')) { calls.push(r.method()); if (r.method() === 'POST') bodies.push(JSON.parse(r.postData())); } });
+    await page.goto(BASE + '/index.html?s=r');
+    check((await page.textContent('main > p.intro')).trim() === 'Anonymous survey for a Pomfret statistics project.', 'survey line at the top');
+    check(await page.evaluate(() => document.querySelector('main').firstElementChild.classList.contains('intro')), 'survey line is the first thing on the page');
     await page.click('label[for=year-2027]');
     const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
     for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
@@ -54,6 +56,7 @@ async function post(body) {
     await sleep(500);
     const posts = calls.filter(m => m === 'POST').length;
     check(posts === 1, `Add button sends exactly one POST (saw ${posts}; all calls: ${calls.join(',')})`);
+    check(bodies[0]?.s === 'r', `POST carries the ?s= tag (s: ${JSON.stringify(bodies[0]?.s)})`);
     check((await page.textContent('#rank figcaption')).trim() === '1 response so far', 'under 20 responses only the count is shown');
     check(await page.isHidden('#rank svg'), 'no histogram under 20 responses');
 
@@ -70,6 +73,9 @@ async function post(body) {
     const cap = (await page.textContent('#rank figcaption')).trim();
     check(cap.startsWith('Higher than 96% of 25 responses'), `page shows 96% (${cap})`);
     check(cap.endsWith('Unweighted GPA'), 'rank is labelled unweighted');
+    const under = await page.$$eval('#rank figcaption > *', es => es.map(e => [e.tagName, e.textContent]));
+    check(under[0]?.[0] === 'STRONG' && under[1]?.[1] === 'Among students who chose to respond.', `"Among students who chose to respond." sits right under the rank (${JSON.stringify(under)})`);
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('#rank .who')).display) === 'block', 'that line is on its own line');
     const bars = await page.$$eval('#rank svg rect', rs => rs.map(r => r.getAttribute('fill-opacity')));
     check(bars.filter(o => o === '1').length === 1 && bars.at(-1) === '1', `exactly one bar marked, the top bin (${bars.length} bars)`);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -79,6 +85,44 @@ async function post(body) {
     await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
     const self = await page.evaluate(() => [gpa(fall, false).toFixed(2), gpa(fall, true).toFixed(2)]);
     check(self[0] === '3.94' && self[1] === '4.07', `gpa self-check: ${self.join(' / ')} (want 3.94 / 4.07)`);
+    // A failed save tells the student to reload.
+    const p3 = await browser.newPage();
+    await p3.route('**/save.php', r => r.request().method() === 'POST' ? r.fulfill({ status: 429, body: '{"ok":false}' }) : r.continue());
+    await p3.goto(BASE + '/index.html');
+    await p3.click('label[for=year-2029]');
+    for (let i = 0; i < 6; i++) await p3.selectOption(`#list li:nth-child(${i + 1}) select`, 'B');
+    await p3.click('#calc');
+    await p3.click('label[for=basis-term]');
+    await p3.click('#add');
+    await p3.waitForFunction(() => document.getElementById('add').textContent.startsWith('Could not'));
+    check(await p3.textContent('#add') === 'Could not save. Reload the page and try again.', `failed save message (${await p3.textContent('#add')})`);
+    check(await p3.isEnabled('#add'), 'Add is enabled again after a failed save');
+    await p3.close();
+
+    // The top student, six A+ in ADV classes, can add a response (weighted adds up to 4.630000000000001 in floating point).
+    const p4 = await browser.newPage();
+    await p4.goto(BASE + '/index.html');
+    await p4.click('label[for=year-2030]');
+    for (let i = 0; i < 6; i++) {
+      await p4.click(`label[for=lvl${i}-ADV]`);
+      await p4.selectOption(`#list li:nth-child(${i + 1}) select`, 'A+');
+    }
+    await p4.click('#calc');
+    check(await p4.textContent('#wt') === '4.63', `six A+ in ADV show weighted 4.63 (${await p4.textContent('#wt')})`);
+    await p4.click('label[for=basis-term]');
+    await p4.click('#add');
+    await p4.waitForFunction(() => !document.getElementById('add').textContent.startsWith('Adding'));
+    check((await p4.textContent('#add')).startsWith('Added'), `six A+ in ADV classes can be added (${await p4.textContent('#add')})`);
+    await p4.close();
+
+    // ?s= outside 1, 2, r becomes null; a missing one too.
+    for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
+      const p2 = await browser.newPage();
+      await p2.goto(BASE + '/index.html' + q);
+      const got = await p2.evaluate(() => source);
+      check(got === want, `source for "${q}" is ${JSON.stringify(got)} (want ${JSON.stringify(want)})`);
+      await p2.close();
+    }
     check(errors.length === 0, `no console errors or failed self-checks (${errors.join(' | ')})`);
   } finally {
     await browser.close();

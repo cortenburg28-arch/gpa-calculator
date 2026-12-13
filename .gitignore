@@ -1,4 +1,6 @@
 # Saved results live only on the server.
 data/*.sqlite
+# The export key lives only on the server.
+data/export_key.txt
 *-alt.*
 .DS_Store
