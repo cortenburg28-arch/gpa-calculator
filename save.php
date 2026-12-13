@@ -41,8 +41,15 @@ $valid = is_array($d)
   && is_array($levels) && count($levels) === 6
   && !array_filter($levels, fn($l) => !in_array($l, ['CP', 'HON', 'ADV'], true))
   && is_numeric($d['gpa'] ?? null) && $d['gpa'] >= 0 && $d['gpa'] <= 4.33
-  && is_numeric($d['weighted'] ?? null) && $d['weighted'] >= $d['gpa'] && $d['weighted'] <= 4.63
+  && is_numeric($d['weighted'] ?? null) && $d['weighted'] <= 4.63
   && in_array($d['basis'] ?? null, ['term', 'final'], true);
+// Consistency: weighted minus unweighted is the average bonus, so it lies between 0 and the largest bonus
+// among the levels sent (CP 0, HON 0.15, ADV 0.30). 0.005 slack covers rounding.
+if ($valid) {
+  $bonus = ['CP' => 0, 'HON' => 0.15, 'ADV' => 0.30];
+  $diff = $d['weighted'] - $d['gpa'];
+  $valid = $diff >= -0.005 && $diff <= max(array_map(fn($l) => $bonus[$l], $levels)) + 0.005;
+}
 if (!$valid) { http_response_code(400); exit('{"ok":false}'); }
 
 // Flood cap: a new id is refused while 60 or more rows were first saved in the last 60 seconds.

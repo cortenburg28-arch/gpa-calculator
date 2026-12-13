@@ -51,6 +51,19 @@ try {
   check((req('POST', $base, array_diff_key($row(101, 3.5), ['basis' => 0]))['ok'] ?? null) === false, 'post without grade basis is refused');
   check((req('POST', $base, $row(101, 3.5, ['basis' => 'midterm']))['ok'] ?? null) === false, 'post with another grade basis is refused');
 
+  // Consistency: weighted - gpa must lie in [0, largest bonus among the levels sent], with 0.005 slack.
+  $cp = ['CP', 'CP', 'CP', 'CP', 'CP', 'CP'];
+  check((req('POST', $base, $row(110, 3.0, ['levels' => $cp, 'weighted' => 3.1]))['ok'] ?? null) === false, 'all CP with weighted above gpa is refused');
+  check(req('POST', $base, $row(111, 3.0, ['levels' => $cp, 'weighted' => 3.004]))['ok'] ?? false, 'all CP within the 0.005 slack saves');
+  check((req('POST', $base, $row(112, 2.0, ['weighted' => 4.6]))['ok'] ?? null) === false, 'gpa 2.0 with weighted 4.6 is refused');
+  check((req('POST', $base, $row(113, 3.0, ['weighted' => 2.9]))['ok'] ?? null) === false, 'weighted below gpa is refused');
+  check(req('POST', $base, $row(114, 3.94, ['levels' => ['CP', 'ADV', 'CP', 'ADV', 'HON', 'CP'], 'weighted' => 4.07]))['ok'] ?? false, 'the 3.94 / 4.07 sample saves');
+  check(req('POST', $base, $row(115, 3.94, ['levels' => ['CP', 'ADV', 'CP', 'ADV', 'HON', 'CP'], 'gpa' => 23.66 / 6, 'weighted' => 24.41 / 6]))['ok'] ?? false, 'the same sample unrounded, as the page sends it, saves');
+  $adv = ['ADV', 'ADV', 'ADV', 'ADV', 'ADV', 'ADV'];
+  check(req('POST', $base, $row(116, 3.0, ['levels' => $adv, 'weighted' => 3.3]))['ok'] ?? false, 'all ADV with the full 0.30 bonus saves');
+  check((req('POST', $base, $row(117, 3.0, ['levels' => $adv, 'weighted' => 3.31]))['ok'] ?? null) === false, 'all ADV above the 0.30 bonus is refused');
+  check((req('POST', $base, $row(118, 3.0, ['levels' => ['HON', 'HON', 'HON', 'HON', 'HON', 'CP'], 'weighted' => 3.2]))['ok'] ?? null) === false, 'HON at most with a bonus above 0.15 is refused');
+
   // Migration: a table in the old layout gets the two columns and keeps its rows.
   unlink("$dir/data/gpa.sqlite");
   $old = $db();
