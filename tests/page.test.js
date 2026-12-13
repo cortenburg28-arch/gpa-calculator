@@ -26,11 +26,11 @@ async function post(body) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const calls = [], errors = [];
+    const calls = [], errors = [], bodies = [];
     page.on('console', m => { if (m.type() === 'error' || m.type() === 'assert') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(e.message));
-    page.on('request', r => { if (r.url().includes('save.php')) calls.push(r.method()); });
-    await page.goto(BASE + '/index.html');
+    page.on('request', r => { if (r.url().includes('save.php')) { calls.push(r.method()); if (r.method() === 'POST') bodies.push(JSON.parse(r.postData())); } });
+    await page.goto(BASE + '/index.html?s=r');
     await page.click('label[for=year-2027]');
     const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
     for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
@@ -54,6 +54,7 @@ async function post(body) {
     await sleep(500);
     const posts = calls.filter(m => m === 'POST').length;
     check(posts === 1, `Add button sends exactly one POST (saw ${posts}; all calls: ${calls.join(',')})`);
+    check(bodies[0]?.s === 'r', `POST carries the ?s= tag (s: ${JSON.stringify(bodies[0]?.s)})`);
     check((await page.textContent('#rank figcaption')).trim() === '1 response so far', 'under 20 responses only the count is shown');
     check(await page.isHidden('#rank svg'), 'no histogram under 20 responses');
 
@@ -79,6 +80,14 @@ async function post(body) {
     await page.screenshot({ path: path.join(os.tmpdir(), 'gpa-result.png'), fullPage: true });
     const self = await page.evaluate(() => [gpa(fall, false).toFixed(2), gpa(fall, true).toFixed(2)]);
     check(self[0] === '3.94' && self[1] === '4.07', `gpa self-check: ${self.join(' / ')} (want 3.94 / 4.07)`);
+    // ?s= outside 1, 2, r becomes null; a missing one too.
+    for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
+      const p2 = await browser.newPage();
+      await p2.goto(BASE + '/index.html' + q);
+      const got = await p2.evaluate(() => source);
+      check(got === want, `source for "${q}" is ${JSON.stringify(got)} (want ${JSON.stringify(want)})`);
+      await p2.close();
+    }
     check(errors.length === 0, `no console errors or failed self-checks (${errors.join(' | ')})`);
   } finally {
     await browser.close();

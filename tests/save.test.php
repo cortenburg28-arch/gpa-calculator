@@ -64,6 +64,24 @@ try {
   check((req('POST', $base, $row(117, 3.0, ['levels' => $adv, 'weighted' => 3.31]))['ok'] ?? null) === false, 'all ADV above the 0.30 bonus is refused');
   check((req('POST', $base, $row(118, 3.0, ['levels' => ['HON', 'HON', 'HON', 'HON', 'HON', 'CP'], 'weighted' => 3.2]))['ok'] ?? null) === false, 'HON at most with a bonus above 0.15 is refused');
 
+  // Source tag: set on insert, never changed on update; anything but 1, 2 or r is stored as NULL.
+  $src = fn($i) => $db()->query("SELECT source FROM results WHERE id = '{$uuid($i)}'")->fetchColumn();
+  check(req('POST', $base, $row(120, 3.5, ['s' => '1']))['ok'] ?? false, 'insert with s=1');
+  check(req('POST', $base, $row(120, 3.6, ['s' => '2']))['ok'] ?? false, 'update same id with s=2');
+  check($src(120) === '1', 'row keeps source 1 after the s=2 update (got ' . var_export($src(120), true) . ')');
+  check(req('POST', $base, $row(121, 3.5, ['s' => 'x']))['ok'] ?? false, 'invalid s still saves');
+  check($src(121) === null, 'invalid s is stored as NULL');
+  check(req('POST', $base, $row(122, 3.5, ['s' => 1]))['ok'] ?? false, 'numeric s still saves');
+  check($src(122) === null, 'numeric 1 (not the string) is stored as NULL');
+  check(req('POST', $base, $row(123, 3.5, ['s' => ['r']]))['ok'] ?? false, 'array s still saves');
+  check($src(123) === null, 'array s is stored as NULL');
+  check(req('POST', $base, $row(124, 3.5))['ok'] ?? false, 'no s saves');
+  check($src(124) === null, 'no s is stored as NULL');
+  check(req('POST', $base, $row(124, 3.5, ['s' => 'r']))['ok'] ?? false, 'update with s=r');
+  check($src(124) === null, 'a later s=r does not fill in a NULL source');
+  check(req('POST', $base, $row(125, 3.5, ['s' => 'r']))['ok'] ?? false, 'insert with s=r');
+  check($src(125) === 'r', 'source r is stored');
+
   // Migration: a table in the old layout gets the two columns and keeps its rows.
   unlink("$dir/data/gpa.sqlite");
   $old = $db();
@@ -72,10 +90,10 @@ try {
   $old = null;
   check(req('GET', $base)['n'] === 1, 'old table still readable');
   $cols = array_column($db()->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name');
-  check(in_array('first_saved_at', $cols) && in_array('grade_basis', $cols), 'columns added: ' . implode(',', $cols));
+  check(in_array('first_saved_at', $cols) && in_array('grade_basis', $cols) && in_array('source', $cols), 'columns added: ' . implode(',', $cols));
   check(req('POST', $base, $row(200, 3.2))['ok'] ?? false, 'old row can be updated');
   $r = $db()->query("SELECT * FROM results WHERE id = '{$uuid(200)}'")->fetch(PDO::FETCH_ASSOC);
-  check($r['first_saved_at'] === null && $r['saved_at'] > '2026-11-01 10:00:00' && $r['gpa'] == 3.2, 'old row: first save time stays unknown, saved_at moves');
+  check($r['first_saved_at'] === null && $r['source'] === null && $r['saved_at'] > '2026-11-01 10:00:00' && $r['gpa'] == 3.2, 'old row: first save time stays unknown, saved_at moves');
   check(req('POST', $base, $row(201, 3.3))['ok'] ?? false, 'new row after migration');
   check($db()->query("SELECT first_saved_at IS NOT NULL FROM results WHERE id = '{$uuid(201)}'")->fetchColumn() == 1, 'new row after migration gets first_saved_at');
 

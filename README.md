@@ -6,6 +6,8 @@ Pick your class year, enter six classes with level (CP, HON, ADV) and grade, the
 
 The page doubles as a voluntary response survey. Under the result, pick whether these are term or final grades and press "Add my GPA to the study (anonymous)". Only that button sends anything. After adding, you see how your unweighted GPA ranks among saved responses ("Higher than P% of N responses") over a histogram in 0.25-wide bins with your bin marked. Until there are 20 responses it shows only the count.
 
+Links can carry a source tag, `?s=1`, `?s=2` or `?s=r`, so responses can be split by where the link was shared. The page sends it with the POST; any other value is stored as NULL. It is set on the first save and never changed by later ones.
+
 ## How it calculates
 
 - Grade points follow the Pomfret School Profile 2026–27: A+ 4.33, A 4.00, A- 3.67, B+ 3.33, B 3.00, B- 2.67, C+ 2.33, C 2.00, C- 1.67, D+ 1.33, D 1.00, D- 0.67, E 0 (the failing grade, labelled E).
@@ -16,7 +18,7 @@ The page doubles as a voluntary response survey. Under the result, pick whether 
 ## Files
 
 - `index.html`: the whole page (HTML, CSS, JavaScript, no dependencies). Inputs are kept in the browser's localStorage.
-- `save.php`: POST stores one anonymous result per random browser id in `data/gpa.sqlite` (class year, levels, GPA, weighted GPA, grade basis term or final, time of the latest save and of the first save). Adding again from the same browser updates the row and keeps the first save time. GET returns `n` and `bins` (counts in 0.25-wide bins of unweighted GPA); GET `?gpa=X` also returns `below`, the count strictly below X. A record is refused with 400 unless weighted minus unweighted GPA is between 0 and the largest bonus among the levels sent (CP 0, HON 0.15, ADV 0.30), with 0.005 slack. A new id is refused with 429 while 60 or more rows were first saved in the last 60 seconds (a flood cap); updates to an existing id always go through. No names, grades or IP addresses are stored. Rows saved before `first_saved_at` and `grade_basis` existed have NULL there.
+- `save.php`: POST stores one anonymous result per random browser id in `data/gpa.sqlite` (class year, levels, GPA, weighted GPA, grade basis term or final, source tag, time of the latest save and of the first save). Adding again from the same browser updates the row and keeps the first save time and the source tag. GET returns `n` and `bins` (counts in 0.25-wide bins of unweighted GPA); GET `?gpa=X` also returns `below`, the count strictly below X. A record is refused with 400 unless weighted minus unweighted GPA is between 0 and the largest bonus among the levels sent (CP 0, HON 0.15, ADV 0.30), with 0.005 slack. A new id is refused with 429 while 60 or more rows were first saved in the last 60 seconds (a flood cap); updates to an existing id always go through. No names, grades or IP addresses are stored. Rows saved before `first_saved_at`, `grade_basis` and `source` existed have NULL there.
 - `.htaccess`, `data/.htaccess`: only `index.html` and `save.php` are reachable; the database folder is blocked.
 
 - `vercel.json`, `.vercelignore`: for serving the page from Vercel. `/save.php` is rewritten to the Apache copy at christophortenburg.de, and the PHP source and data folder are not deployed.

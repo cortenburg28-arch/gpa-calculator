@@ -162,6 +162,9 @@
     list.append(li);
   }
 
+  // Where the link came from (?s=1, ?s=2 or ?s=r); anything else is sent as null. save.php keeps the first value per id.
+  const sParam = new URLSearchParams(location.search).get('s');
+  const source = ['1', '2', 'r'].includes(sParam) ? sParam : null;
   const id = saved.id || crypto.randomUUID(); // anonymous per-browser id, so recalculating overwrites instead of duplicating
   const btn = document.getElementById('calc');
   const result = document.getElementById('result');
@@ -223,7 +226,7 @@
     add.disabled = true;
     add.textContent = 'Adding…';
     try {
-      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w, basis }) });
+      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w, basis, s: source }) });
       if (!r.ok) throw new Error(r.status);
     } catch {
       add.disabled = false;

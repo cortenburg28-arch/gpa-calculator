@@ -1,17 +1,18 @@
 <?php
 // Stores one GPA result per random browser id in data/gpa.sqlite. No IP, no names.
-// Saving again with the same id updates the row (saved_at moves) but keeps first_saved_at.
+// Saving again with the same id updates the row (saved_at moves) but keeps first_saved_at and source.
+// source is the page's ?s= tag (1, 2 or r; anything else is stored as NULL), set on the first save only.
 // GET returns {n, bins} for the unweighted GPAs: bins[i] counts GPAs from i/4 up to (i+1)/4.
 // GET ?gpa=X also returns below, the count of saved unweighted GPAs strictly below X.
 header('Content-Type: application/json');
 $db = new PDO('sqlite:' . __DIR__ . '/data/gpa.sqlite');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec('CREATE TABLE IF NOT EXISTS results (id TEXT PRIMARY KEY, class_of TEXT, levels TEXT, gpa REAL, weighted_gpa REAL, saved_at TEXT,
-  first_saved_at TEXT, grade_basis TEXT)');
-// Tables made before first_saved_at and grade_basis existed get the columns added; their old rows keep NULL there
+  first_saved_at TEXT, grade_basis TEXT, source TEXT)');
+// Tables made before first_saved_at, grade_basis and source existed get the columns added; their old rows keep NULL there
 // (the first save time of those rows was overwritten and is unknown).
 $cols = array_column($db->query('PRAGMA table_info(results)')->fetchAll(PDO::FETCH_ASSOC), 'name');
-foreach (['first_saved_at', 'grade_basis'] as $c) {
+foreach (['first_saved_at', 'grade_basis', 'source'] as $c) {
   if (!in_array($c, $cols, true)) $db->exec("ALTER TABLE results ADD COLUMN $c TEXT");
 }
 
@@ -64,10 +65,11 @@ if (!$exists->fetchColumn()
   http_response_code(429);
   exit('{"ok":false}');
 }
-$db->prepare("INSERT INTO results (id, class_of, levels, gpa, weighted_gpa, grade_basis, saved_at, first_saved_at)
-  VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+$source = in_array($d['s'] ?? null, ['1', '2', 'r'], true) ? $d['s'] : null;
+$db->prepare("INSERT INTO results (id, class_of, levels, gpa, weighted_gpa, grade_basis, source, saved_at, first_saved_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   ON CONFLICT(id) DO UPDATE SET class_of = excluded.class_of, levels = excluded.levels, gpa = excluded.gpa,
     weighted_gpa = excluded.weighted_gpa, grade_basis = excluded.grade_basis, saved_at = excluded.saved_at")
-   ->execute([$d['id'], $d['year'], implode(',', $levels), round($d['gpa'], 2), round($d['weighted'], 2), $d['basis']]);
+   ->execute([$d['id'], $d['year'], implode(',', $levels), round($d['gpa'], 2), round($d['weighted'], 2), $d['basis'], $source]);
 $db->exec('COMMIT');
 echo '{"ok":true}';
