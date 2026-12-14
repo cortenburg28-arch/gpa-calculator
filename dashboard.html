@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>GPA survey dashboard</title>
+<style>
+  /* Same palette and type as index.html, wider layout for tables and charts. */
+  :root {
+    --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px; --s6: 48px;
+    --bg: #f5f5f7; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --fill: #e8e8ed;
+    --accent: #0071e3; --warn: #b25000; --warn-bg: #fff4e5; --radius: 12px;
+    --c1: #0071e3; --c2: #8e44ad; --cr: #1e8e3e; --cn: #8e8e93;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --text: #f5f5f7; --muted: #98989d; --line: #38383a; --fill: #2c2c2e;
+            --accent: #0a84ff; --warn: #ffb340; --warn-bg: #3a2a12; --c1: #0a84ff; --c2: #bf5af2; --cr: #30d158; --cn: #98989d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--s5) var(--s3) var(--s6); }
+  h1 { font-size: 24px; margin: 0 0 var(--s1); letter-spacing: -.02em; }
+  h2 { font-size: 17px; margin: 0 0 var(--s3); letter-spacing: -.01em; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border-radius: var(--radius); padding: var(--s4); margin-top: var(--s4); }
+  .grid { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .grid > .card { margin-top: 0; }
+  #top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+  #controls { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; font-size: 13px; }
+  button, input { font: inherit; }
+  button { border: 0; border-radius: 8px; padding: 6px 14px; background: var(--fill); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  input[type=password], input[type=number] { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--card); color: var(--text); }
+  input[type=number] { width: 72px; }
+  #gate { max-width: 420px; margin: 15vh auto 0; }
+  #gate form { display: flex; gap: var(--s2); margin-top: var(--s3); }
+  #gate input { flex: 1; }
+  #error { color: var(--warn); margin-top: var(--s2); min-height: 1.4em; }
+
+  .kpis { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .kpi .v { font-size: 30px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+  .fivenum { margin-top: var(--s3); font-variant-numeric: tabular-nums; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.n, th.n { text-align: right; }
+  tr.flagged td { background: var(--warn-bg); }
+  .scroll { max-height: 480px; overflow: auto; }
+
+  .alert { background: var(--warn-bg); color: var(--text); border-left: 3px solid var(--warn); border-radius: 8px; padding: var(--s2) var(--s3); margin: 0 0 var(--s2); }
+  .ok { color: var(--muted); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--s3); font-size: 12px; color: var(--muted); margin-top: var(--s2); }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="gate">
+    <h1>GPA survey dashboard</h1>
+    <p class="muted">Enter the export key. It stays in this browser tab only and is cleared when you close it.</p>
+    <form id="keyform">
+      <input type="password" id="key" autocomplete="off" placeholder="Export key" aria-label="Export key" required>
+      <button class="primary" type="submit">Open</button>
+    </form>
+    <p id="error" role="alert"></p>
+  </section>
+
+  <section id="dash" hidden>
+    <div id="top">
+      <div>
+        <h1>GPA survey dashboard</h1>
+        <p class="muted" id="updated"></p>
+      </div>
+      <div id="controls">
+        <label><input type="checkbox" id="auto" checked> Refresh every minute</label>
+        <label>School size <input type="number" id="pop" min="1" value="350"></label>
+        <button id="refresh">Refresh</button>
+        <button id="download">Download CSV</button>
+        <button id="forget">Forget key</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kpis" id="kpis"></div>
+      <p class="fivenum muted" id="fivenum"></p>
+    </div>
+
+    <div class="card">
+      <h2>Suspicious activity</h2>
+      <div id="flags"></div>
+    </div>
+
+    <div class="grid" style="margin-top: var(--s4)">
+      <div class="card">
+        <h2>Responses over time</h2>
+        <div id="timeline"></div>
+        <div class="legend" id="tlegend"></div>
+      </div>
+      <div class="card">
+        <h2>Unweighted GPA distribution</h2>
+        <div id="hist"></div>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top: var(--s4)">
+      <div class="card">
+        <h2>By wave (link tag)</h2>
+        <div id="waves"></div>
+        <p class="muted">Late responders (reminder wave) tend to resemble people who never respond. A lower mean there suggests the overall mean is too high.</p>
+      </div>
+      <div class="card">
+        <h2>By class year</h2>
+        <div id="years"></div>
+        <p class="muted">Each class is about a quarter of the school. A big gap from 25% shows who chose to respond.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Course levels</h2>
+      <div id="levels"></div>
+    </div>
+
+    <div class="card">
+      <h2>All responses <span class="muted">(newest first, times in your time zone)</span></h2>
+      <div class="scroll"><table id="raw"></table></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Private dashboard for the survey team. It reads the key-protected CSV from export.php (same origin:
+  // on Vercel the rewrite sends it to the server) and works everything out in the browser. Without the key it shows nothing.
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const KEY = 'gpa-dashboard-key';
+  const WAVES = { '1': ['First email', 'var(--c1)'], '2': ['Reminder', 'var(--c2)'], 'r': ['Random sample', 'var(--cr)'], '': ['No tag', 'var(--cn)'] };
+  const YEARS = ['2027', '2028', '2029', '2030'];
+  const BURST_N = 5, BURST_S = 60, TWIN_S = 600; // flag 5+ new responses inside 60 s; identical records within 10 min
+  let csvText = '', timer = null;
+
+  // CSV with quoted fields (fputcsv output).
+  function parseCSV(text) {
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else if (c !== '\r') f += c;
+    }
+    if (f || row.length) { row.push(f); rows.push(row); }
+    if (!rows.length) return [];
+    const head = rows.shift();
+    return rows.filter(r => r.length === head.length).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+  }
+
+  // SQLite datetime('now') is UTC "YYYY-MM-DD HH:MM:SS".
+  const utc = s => s ? new Date(s.replace(' ', 'T') + 'Z') : null;
+  const fmt = d => d ? d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '–';
+  const f2 = x => Number.isFinite(x) ? x.toFixed(2) : '–';
+
+  // Summary statistics. Quartiles use the textbook method: medians of the lower and upper halves, leaving out the median when n is odd.
+  const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN;
+  const sd = a => a.length > 1 ? Math.sqrt(a.reduce((s, x) => s + (x - mean(a)) ** 2, 0) / (a.length - 1)) : NaN;
+  function median(a) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  function fiveNum(a) {
+    if (!a.length) return null;
+    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+    const lower = s.slice(0, m), upper = s.slice(s.length % 2 ? m + 1 : m);
+    return { min: s[0], q1: median(lower.length ? lower : s), med: median(s), q3: median(upper.length ? upper : s), max: s[s.length - 1] };
+  }
+
+  function load(data) {
+    return data.map((r, i) => ({
+      i, year: r.class_of, levels: (r.levels || '').split(',').filter(Boolean),
+      u: parseFloat(r.gpa), w: parseFloat(r.weighted_gpa),
+      first: utc(r.first_saved_at), saved: utc(r.saved_at), src: r.source || '', basis: r.grade_basis || '', flags: [],
+    })).filter(r => Number.isFinite(r.u));
+  }
+
+  // Suspicious patterns: bursts of new responses, identical records close together, and edits after the first save.
+  function findFlags(rows) {
+    const byTime = rows.filter(r => r.first).sort((a, b) => a.first - b.first);
+    const bursts = [];
+    for (let a = 0, b = 0; b < byTime.length; b++) {
+      while (byTime[b].first - byTime[a].first > BURST_S * 1000) a++;
+      if (b - a + 1 >= BURST_N) {
+        const last = bursts[bursts.length - 1];
+        if (last && last.end >= a) { last.end = b; } else bursts.push({ start: a, end: b });
+      }
+    }
+    bursts.forEach(x => { for (let k = x.start; k <= x.end; k++) byTime[k].flags.push('burst'); });
+    const twins = [];
+    for (let a = 0; a < byTime.length; a++) for (let b = a + 1; b < byTime.length; b++) {
+      const x = byTime[a], y = byTime[b];
+      if (y.first - x.first > TWIN_S * 1000) break;
+      if (x.year === y.year && x.u === y.u && x.w === y.w && x.levels.join() === y.levels.join()) {
+        twins.push([x, y]); if (!x.flags.includes('identical')) x.flags.push('identical'); if (!y.flags.includes('identical')) y.flags.push('identical');
+      }
+    }
+    const edited = rows.filter(r => r.first && r.saved && r.saved - r.first > 1000);
+    return { bursts: bursts.map(x => ({ n: x.end - x.start + 1, from: byTime[x.start].first, to: byTime[x.end].first })), twins, edited };
+  }
+
+  function kpis(rows) {
+    const u = rows.map(r => r.u), w = rows.map(r => r.w), pop = +$('pop').value || 350;
+    const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+    $('kpis').innerHTML = k(rows.length, 'responses') + k(`${(100 * rows.length / pop).toFixed(1)}%`, `response rate (of ${pop})`)
+      + k(f2(mean(u)), 'mean unweighted') + k(f2(median(u)), 'median unweighted') + k(f2(sd(u)), 'SD unweighted (s)') + k(f2(mean(w)), 'mean weighted');
+    const fn = fiveNum(u), fw = fiveNum(w);
+    $('fivenum').textContent = fn
+      ? `Unweighted five-number summary: min ${f2(fn.min)}, Q1 ${f2(fn.q1)}, median ${f2(fn.med)}, Q3 ${f2(fn.q3)}, max ${f2(fn.max)}. `
+        + `Weighted: min ${f2(fw.min)}, Q1 ${f2(fw.q1)}, median ${f2(fw.med)}, Q3 ${f2(fw.q3)}, max ${f2(fw.max)}.`
+      : 'No responses yet.';
+  }
+
+  function flagsView(f, rows) {
+    const out = [];
+    for (const b of f.bursts) out.push(`<p class="alert"><strong>Burst:</strong> ${b.n} new responses between ${esc(fmt(b.from))} and ${esc(fmt(b.to))} (${BURST_N}+ inside ${BURST_S} seconds). Could be a class sharing the link at once, or one person submitting from several browsers.</p>`);
+    for (const [x, y] of f.twins) out.push(`<p class="alert"><strong>Identical records:</strong> class of ${esc(x.year)}, ${f2(x.u)} / ${f2(x.w)}, same course levels, at ${esc(fmt(x.first))} and ${esc(fmt(y.first))}. Possibly the same person twice.</p>`);
+    if (f.edited.length) out.push(`<p class="muted">${f.edited.length} response${f.edited.length > 1 ? 's were' : ' was'} changed after the first save (same browser, so the row was updated, not duplicated). Not a problem.</p>`);
+    const untagged = rows.filter(r => !r.src).length;
+    if (untagged) out.push(`<p class="muted">${untagged} response${untagged > 1 ? 's have' : ' has'} no link tag (opened without ?s=). That includes the team's own responses.</p>`);
+    $('flags').innerHTML = (f.bursts.length || f.twins.length ? '' : '<p class="ok">Nothing suspicious so far.</p>') + out.join('');
+  }
+
+  function groupTable(rows, keyOf, keys, label, extra) {
+    const head = `<tr><th>${label}</th><th class="n">n</th><th class="n">share</th>${extra ? `<th class="n">${extra.h}</th>` : ''}<th class="n">mean</th><th class="n">median</th></tr>`;
+    const body = keys.map(([k, name, color]) => {
+      const g = rows.filter(r => keyOf(r) === k), u = g.map(r => r.u);
+      const share = rows.length ? `${(100 * g.length / rows.length).toFixed(0)}%` : '–';
+      return `<tr><td>${color ? `<span class="dot" style="background:${color}"></span>` : ''}${esc(name)}</td><td class="n">${g.length}</td><td class="n">${share}</td>${extra ? `<td class="n">${extra.v(g)}</td>` : ''}<td class="n">${f2(mean(u))}</td><td class="n">${f2(median(u))}</td></tr>`;
+    }).join('');
+    return `<table>${head}${body}</table>`;
+  }
+
+  function levelsView(rows) {
+    const all = rows.flatMap(r => r.levels), n = all.length || 1;
+    const c = l => all.filter(x => x === l).length;
+    const perStudent = l => rows.length ? (all.filter(x => x === l).length / rows.length).toFixed(1) : '–';
+    $('levels').innerHTML = `<table><tr><th>Level</th><th class="n">courses</th><th class="n">share of courses</th><th class="n">per respondent</th></tr>`
+      + [['CP', 'College prep'], ['HON', 'Honors'], ['ADV', 'Advanced']].map(([k, name]) =>
+        `<tr><td>${name}</td><td class="n">${c(k)}</td><td class="n">${(100 * c(k) / n).toFixed(0)}%</td><td class="n">${perStudent(k)}</td></tr>`).join('') + '</table>'
+      + '<p class="muted">If respondents take far more advanced courses than a typical student, stronger students are more likely to have opted in.</p>';
+  }
+
+  // Cumulative count over time, one point per response, coloured by wave.
+  function timeline(rows) {
+    const pts = rows.filter(r => r.first).sort((a, b) => a.first - b.first);
+    if (!pts.length) { $('timeline').innerHTML = '<p class="muted">No responses yet.</p>'; $('tlegend').innerHTML = ''; return; }
+    const W = 480, H = 200, L = 34, B = 26, T = 8;
+    const t0 = +pts[0].first, t1 = Math.max(+pts[pts.length - 1].first, t0 + 60000);
+    const X = t => L + (t - t0) / (t1 - t0) * (W - L - 8), Y = n => H - B - (n / pts.length) * (H - B - T);
+    let d = `M${X(t0)},${Y(0)}`;
+    pts.forEach((p, k) => { d += ` L${X(+p.first)},${Y(k)} L${X(+p.first)},${Y(k + 1)}`; });
+    const dots = pts.map((p, k) => `<circle cx="${X(+p.first)}" cy="${Y(k + 1)}" r="3" fill="${(WAVES[p.src] || WAVES[''])[1]}"><title>${esc(fmt(p.first))}: ${f2(p.u)}</title></circle>`).join('');
+    const ticks = [0, .5, 1].map(f => { const t = t0 + f * (t1 - t0); return `<text x="${X(t)}" y="${H - 8}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${esc(new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</text>`; }).join('');
+    $('timeline').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative responses over time">
+      <line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>
+      <text x="${L - 6}" y="${Y(pts.length) + 4}" text-anchor="end">${pts.length}</text><text x="${L - 6}" y="${H - B + 4}" text-anchor="end">0</text>
+      <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>${dots}${ticks}</svg>`;
+    $('tlegend').innerHTML = Object.entries(WAVES).filter(([k]) => pts.some(p => p.src === k)).map(([, [n, c]]) => `<span><span class="dot" style="background:${c}"></span>${n}</span>`).join('');
+  }
+
+  // Same 0.25-wide bins as the public page.
+  function histogram(rows) {
+    const BIN = 0.25, nb = Math.floor(4.33 / BIN) + 1, counts = Array(nb).fill(0);
+    rows.forEach(r => counts[Math.min(nb - 1, Math.floor(r.u / BIN + 1e-9))]++);
+    let lo = counts.findIndex(c => c > 0); if (lo < 0) { $('hist').innerHTML = '<p class="muted">No responses yet.</p>'; return; }
+    lo = Math.max(0, Math.min(lo, nb - 8));
+    const shown = counts.slice(lo), max = Math.max(...shown), W = 480, H = 200, B = 26, bw = (W - 8) / shown.length;
+    const bars = shown.map((c, k) => {
+      const h = max ? c / max * (H - B - 18) : 0, x = 4 + k * bw;
+      return `<rect x="${x + 2}" y="${H - B - h}" width="${bw - 4}" height="${h}" rx="3" fill="var(--accent)" opacity=".85"><title>${((lo + k) * BIN).toFixed(2)}–${((lo + k + 1) * BIN - 0.01).toFixed(2)}: ${c}</title></rect>`
+        + (c ? `<text x="${x + bw / 2}" y="${H - B - h - 4}" text-anchor="middle">${c}</text>` : '')
+        + `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${((lo + k) * BIN).toFixed(2)}</text>`;
+    }).join('');
+    $('hist').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of unweighted GPA"><line x1="4" x2="${W - 4}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>${bars}</svg>`;
+  }
+
+  function rawTable(rows) {
+    const sorted = [...rows].sort((a, b) => (b.first || 0) - (a.first || 0));
+    $('raw').innerHTML = `<tr><th>First saved</th><th>Class</th><th>Levels</th><th class="n">Unweighted</th><th class="n">Weighted</th><th>Wave</th><th>Flags</th></tr>`
+      + sorted.map(r => `<tr class="${r.flags.length ? 'flagged' : ''}"><td>${esc(fmt(r.first))}</td><td>${esc(r.year)}</td><td>${esc(r.levels.join(' '))}</td>`
+        + `<td class="n">${f2(r.u)}</td><td class="n">${f2(r.w)}</td><td>${esc((WAVES[r.src] || WAVES[''])[0])}</td><td>${esc(r.flags.join(', '))}</td></tr>`).join('');
+  }
+
+  function render(text) {
+    const rows = load(parseCSV(text));
+    const f = findFlags(rows);
+    kpis(rows); flagsView(f, rows); timeline(rows); histogram(rows); levelsView(rows); rawTable(rows);
+    $('waves').innerHTML = groupTable(rows, r => r.src, Object.entries(WAVES).map(([k, [n, c]]) => [k, n, c]), 'Wave');
+    $('years').innerHTML = groupTable(rows, r => r.year, YEARS.map(y => [y, `Class of ${y}`]), 'Class', { h: 'vs 25%', v: g => rows.length ? `${(100 * g.length / rows.length - 25 >= 0 ? '+' : '')}${(100 * g.length / rows.length - 25).toFixed(0)} pts` : '–' });
+    $('updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+  }
+
+  async function refresh() {
+    const key = sessionStorage.getItem(KEY);
+    if (!key) return showGate();
+    let res;
+    try { res = await fetch(`export.php?key=${encodeURIComponent(key)}`, { cache: 'no-store' }); }
+    catch { $('updated').textContent = 'Could not reach the server. Will try again.'; return; }
+    if (res.status === 403) { sessionStorage.removeItem(KEY); return showGate('Wrong key, or the export is turned off on the server.'); }
+    if (!res.ok) { $('updated').textContent = `Server error ${res.status}. Will try again.`; return; }
+    const type = res.headers.get('content-type') || '';
+    if (!type.includes('csv')) { $('updated').textContent = 'Got a page instead of data (Vercel security check?). Reload the page.'; return; }
+    csvText = await res.text();
+    $('gate').hidden = true; $('dash').hidden = false;
+    render(csvText);
+  }
+
+  function showGate(msg = '') {
+    clearInterval(timer); timer = null;
+    $('dash').hidden = true; $('gate').hidden = false; $('error').textContent = msg; $('key').focus();
+  }
+  function schedule() { clearInterval(timer); timer = $('auto').checked ? setInterval(refresh, 60000) : null; }
+
+  $('keyform').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem(KEY, $('key').value.trim()); $('key').value = ''; refresh().then(schedule); });
+  $('refresh').addEventListener('click', refresh);
+  $('auto').addEventListener('change', schedule);
+  $('pop').addEventListener('input', () => csvText && render(csvText));
+  $('forget').addEventListener('click', () => { sessionStorage.removeItem(KEY); csvText = ''; showGate(); });
+  $('download').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csvText], { type: 'text/csv' }));
+    a.download = `gpa-responses-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  });
+
+  if (sessionStorage.getItem(KEY)) refresh().then(schedule); else showGate();
+</script>
+</body>
+</html>
