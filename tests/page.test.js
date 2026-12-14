@@ -34,6 +34,10 @@ async function post(body) {
     check((await page.textContent('main > p.intro')).trim() === 'Anonymous survey for a Pomfret statistics project.', 'survey line at the top');
     check(await page.evaluate(() => document.querySelector('main').firstElementChild.classList.contains('intro')), 'survey line is the first thing on the page');
     await page.click('label[for=year-2027]');
+    const line = 'Enter your six Fall 2026 term grades (from your fall report).';
+    check((await page.textContent('#which')).trim() === line, 'fixed fall-term line is shown');
+    check(await page.evaluate(() => document.getElementById('which').nextElementSibling?.id === 'list'), 'that line sits right above the class list');
+    check(await page.$$eval('[name=basis]', es => es.length) === 0 && !(await page.textContent('body')).includes('These grades are'), 'no Term / Final toggle on the page');
     const grades = ['A+', 'A+', 'A+', 'A+', 'A+', 'A+'];
     for (let i = 0; i < 6; i++) await page.selectOption(`#list li:nth-child(${i + 1}) select`, grades[i]);
 
@@ -46,10 +50,7 @@ async function post(body) {
     check(uw.size === wt.size && uw.top === wt.top, `side by side at equal size (${uw.size}/${wt.size}, top ${uw.top}/${wt.top})`);
     check(calls.length === 0, `Calculate makes no request to save.php (saw ${calls.length})`);
     check(await page.isVisible('#add'), 'Add button is shown after Calculate');
-    check(await page.isDisabled('#add'), 'Add waits until term or final is chosen');
-    await page.click('label[for=basis-final]');
-    check(await page.isEnabled('#add') && await page.isVisible('#result'), 'choosing final enables Add and keeps the result');
-    check(calls.length === 0, 'choosing term or final makes no request');
+    check(await page.isEnabled('#add'), 'Add is enabled right after Calculate, with no toggle to choose');
 
     await page.click('#add');
     await page.waitForFunction(() => document.getElementById('add').textContent.startsWith('Added'));
@@ -57,6 +58,7 @@ async function post(body) {
     const posts = calls.filter(m => m === 'POST').length;
     check(posts === 1, `Add button sends exactly one POST (saw ${posts}; all calls: ${calls.join(',')})`);
     check(bodies[0]?.s === 'r', `POST carries the ?s= tag (s: ${JSON.stringify(bodies[0]?.s)})`);
+    check(bodies[0]?.basis === 'term', `POST body has basis "term" (basis: ${JSON.stringify(bodies[0]?.basis)})`);
     check((await page.textContent('#rank figcaption')).trim() === '1 response so far', 'under 20 responses only the count is shown');
     check(await page.isHidden('#rank svg'), 'no histogram under 20 responses');
 
@@ -92,7 +94,6 @@ async function post(body) {
     await p3.click('label[for=year-2029]');
     for (let i = 0; i < 6; i++) await p3.selectOption(`#list li:nth-child(${i + 1}) select`, 'B');
     await p3.click('#calc');
-    await p3.click('label[for=basis-term]');
     await p3.click('#add');
     await p3.waitForFunction(() => document.getElementById('add').textContent.startsWith('Could not'));
     check(await p3.textContent('#add') === 'Could not save. Reload the page and try again.', `failed save message (${await p3.textContent('#add')})`);
@@ -109,11 +110,37 @@ async function post(body) {
     }
     await p4.click('#calc');
     check(await p4.textContent('#wt') === '4.63', `six A+ in ADV show weighted 4.63 (${await p4.textContent('#wt')})`);
-    await p4.click('label[for=basis-term]');
     await p4.click('#add');
     await p4.waitForFunction(() => !document.getElementById('add').textContent.startsWith('Adding'));
     check((await p4.textContent('#add')).startsWith('Added'), `six A+ in ADV classes can be added (${await p4.textContent('#add')})`);
     await p4.close();
+
+    // A browser that chose "final" on the old page (saved in localStorage) still sends basis "term" now.
+    const p5 = await browser.newPage();
+    const b5 = [];
+    p5.on('request', r => { if (r.url().includes('save.php') && r.method() === 'POST') b5.push(JSON.parse(r.postData())); });
+    await p5.goto(BASE + '/index.html');
+    await p5.evaluate(() => localStorage.setItem('gpa', JSON.stringify({ year: '2028', basis: 'final',
+      rows: Array.from({ length: 6 }, (_, i) => ({ name: `C${i}`, level: 'HON', grade: 'B+' })) })));
+    await p5.reload();
+    await p5.click('#calc');
+    await p5.click('#add');
+    await p5.waitForFunction(() => !document.getElementById('add').textContent.startsWith('Adding'));
+    check(b5.length === 1 && b5[0].basis === 'term', `old saved "final" choice is ignored, POST sends "term" (${JSON.stringify(b5.map(b => b.basis))})`);
+    check(!(await p5.evaluate(() => localStorage.getItem('gpa'))).includes('basis'), 'basis is no longer kept in localStorage');
+    await p5.close();
+
+    // A level that isn't CP, HON or ADV in the saved "gpa" key (any page on the same origin can write it) must not break the page.
+    const p6 = await browser.newPage();
+    const e6 = [];
+    p6.on('pageerror', e => e6.push(e.message));
+    await p6.goto(BASE + '/index.html');
+    await p6.evaluate(() => localStorage.setItem('gpa', JSON.stringify({ year: '2029',
+      rows: [{ name: 'X', level: 'XYZ', grade: 'A' }, { level: '"><img src=x>', grade: 'A' }] })));
+    await p6.reload();
+    check(e6.length === 0, `unknown saved level throws no error (${e6.join(' | ')})`);
+    check(await p6.isVisible('#which') && await p6.isChecked('#lvl0-CP') && await p6.isChecked('#lvl1-CP'), 'unknown saved level falls back to CP and the form shows');
+    await p6.close();
 
     // ?s= outside 1, 2, r becomes null; a missing one too.
     for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
