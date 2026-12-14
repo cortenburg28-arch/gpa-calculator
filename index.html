@@ -152,7 +152,8 @@
     const li = document.getElementById('row').content.cloneNode(true);
     li.querySelector('input').placeholder = `Class ${i + 1}`;
     li.querySelector('input').value = r.name || '';
-    li.querySelector('.seg').innerHTML = radios(`lvl${i}`, LEVELS, r.level || 'CP');
+    // A saved level outside LEVELS would leave no radio checked and break read(), so it falls back to CP.
+    li.querySelector('.seg').innerHTML = radios(`lvl${i}`, LEVELS, LEVELS.includes(r.level) ? r.level : 'CP');
     li.querySelector('select').innerHTML = '<option value="">–</option>' +
       Object.keys(POINTS).concat('P').map(g => `<option>${g}</option>`).join('');
     li.querySelector('select').value = r.grade === 'F' ? 'E' : r.grade || ''; // F was the old label for E

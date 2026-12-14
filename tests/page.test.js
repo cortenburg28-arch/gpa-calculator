@@ -130,6 +130,18 @@ async function post(body) {
     check(!(await p5.evaluate(() => localStorage.getItem('gpa'))).includes('basis'), 'basis is no longer kept in localStorage');
     await p5.close();
 
+    // A level that isn't CP, HON or ADV in the saved "gpa" key (any page on the same origin can write it) must not break the page.
+    const p6 = await browser.newPage();
+    const e6 = [];
+    p6.on('pageerror', e => e6.push(e.message));
+    await p6.goto(BASE + '/index.html');
+    await p6.evaluate(() => localStorage.setItem('gpa', JSON.stringify({ year: '2029',
+      rows: [{ name: 'X', level: 'XYZ', grade: 'A' }, { level: '"><img src=x>', grade: 'A' }] })));
+    await p6.reload();
+    check(e6.length === 0, `unknown saved level throws no error (${e6.join(' | ')})`);
+    check(await p6.isVisible('#which') && await p6.isChecked('#lvl0-CP') && await p6.isChecked('#lvl1-CP'), 'unknown saved level falls back to CP and the form shows');
+    await p6.close();
+
     // ?s= outside 1, 2, r becomes null; a missing one too.
     for (const [q, want] of [['?s=2', '2'], ['?s=zzz', null], ['?s=R', null], ['', null]]) {
       const p2 = await browser.newPage();
