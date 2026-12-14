@@ -58,8 +58,6 @@
   #add:hover:not(:disabled) { background: var(--fill); }
   #add:disabled { color: var(--muted); cursor: default; }
   #add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #basis { margin-top: var(--s4); text-align: left; }
-  #result #basis .label { margin: 0 0 var(--s2) var(--s3); font-size: 13px; }
   #study .note { margin: var(--s2) 0 0; color: var(--muted); font-size: 13px; }
 
   #result { margin-top: var(--s6); text-align: center; font-variant-numeric: tabular-nums; }
@@ -95,6 +93,7 @@
     <div class="seg" role="radiogroup" aria-label="Class of"></div>
   </section>
   <div id="rest" hidden>
+    <p class="label" id="which">Enter your six Fall 2026 term grades (from your fall report).</p>
     <ul id="list"></ul>
     <button id="calc" disabled>Calculate</button>
     <section id="result" aria-live="polite" hidden>
@@ -104,10 +103,6 @@
       </div>
       <p id="allpass" hidden>All Pass</p>
       <section id="study" hidden>
-        <div id="basis">
-          <p class="label">These grades are</p>
-          <div class="seg" role="radiogroup" aria-label="These grades are"></div>
-        </div>
         <button id="add">Add my GPA to the study (anonymous)</button>
         <p class="note">Saves your class year, course levels and both GPAs. No names, grades or IP address.</p>
       </section>
@@ -134,6 +129,8 @@
   const YEARS = ['2027', '2028', '2029', '2030'];
   // Griffin Guide (9.29.26) p. 23–25: bonus added per course for the weighted GPA.
   const BONUS = { CP: 0, HON: 0.15, ADV: 0.30 };
+  // The survey measures one thing: Fall 2026 term grades from the fall report. Every response is sent as basis "term".
+  const BASIS = 'term';
 
   function gpa(rows, weighted) {
     const graded = rows.filter(r => r.grade in POINTS);
@@ -149,9 +146,6 @@
   try { saved = JSON.parse(localStorage.getItem('gpa')) || {}; } catch {}
 
   document.querySelector('#year .seg').innerHTML = radios('year', YEARS, saved.year);
-  // Term grades and final grades are different measurements, so each response records which one it is.
-  document.querySelector('#basis .seg').innerHTML = [['term', 'Term grades'], ['final', 'Final grades']].map(([v, text]) =>
-    `<input type="radio" name="basis" id="basis-${v}" value="${v}"${v === saved.basis ? ' checked' : ''}><label for="basis-${v}">${text}</label>`).join('');
   const list = document.getElementById('list');
   for (let i = 0; i < 6; i++) {
     const r = saved.rows?.[i] || {};
@@ -174,7 +168,6 @@
   const read = () => ({
     id,
     year: document.querySelector('[name=year]:checked')?.value,
-    basis: document.querySelector('[name=basis]:checked')?.value,
     rows: [...list.children].map(li => ({
       name: li.querySelector('input').value,
       level: li.querySelector('.seg input:checked').value,
@@ -214,9 +207,9 @@
     reveal();
   });
 
-  // The Add button waits for term or final; changing it after adding lets the student add again (same id, so it updates).
+  // Every Calculate makes Add available again; adding twice from one browser updates the same row (same id).
   function resetAdd() {
-    add.disabled = !read().basis;
+    add.disabled = false;
     add.textContent = ADD;
   }
 
@@ -224,12 +217,10 @@
   add.addEventListener('click', async () => {
     if (!current) return;
     const { s, u, w } = current;
-    const basis = read().basis;
-    if (!basis) return;
     add.disabled = true;
     add.textContent = 'Adding…';
     try {
-      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w, basis, s: source }) });
+      const r = await fetch('save.php', { method: 'POST', body: JSON.stringify({ id, year: s.year, levels: s.rows.map(r => r.level), gpa: u, weighted: w, basis: BASIS, s: source }) });
       if (!r.ok) throw new Error(r.status);
     } catch {
       add.disabled = false;
@@ -286,12 +277,7 @@
     svg.setAttribute('aria-label', `Histogram of ${st.n} unweighted GPAs in ${BIN} steps. Yours is in ${range(mine)}.`);
   }
 
-  // Choosing term or final only affects what gets added, so it keeps the result on screen.
-  document.querySelector('main').addEventListener('input', e => {
-    if (e.target.name !== 'basis') return update();
-    localStorage.setItem('gpa', JSON.stringify(read()));
-    resetAdd();
-  });
+  document.querySelector('main').addEventListener('input', update);
   update();
 
   // Self-check with sample grades: 3.94 unweighted, 4.07 weighted. P must be ignored.
