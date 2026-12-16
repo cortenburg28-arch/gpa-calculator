@@ -18,25 +18,34 @@
   // ---------- Reading the export ----------
 
   // CSV with quoted fields, as fputcsv writes it. Returns the records plus how many lines had the wrong number of fields.
+  // An unterminated quote would swallow every later line into one field, so that line is counted as unreadable and
+  // parsing starts again on the next line: every data line ends up either read or counted.
   function readCSV(text) {
     text = String(text ?? '').replace(/^﻿/, '');
-    const lines = []; let row = [], f = '', q = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-      else if (c === '"') q = true;
-      else if (c === ',') { row.push(f); f = ''; }
-      else if (c === '\n') { row.push(f); lines.push(row); row = []; f = ''; }
-      else if (c !== '\r') f += c;
+    const lines = []; let unterminated = 0;
+    while (true) {
+      let row = [], f = '', q = false, rowStart = 0;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+        else if (c === '"') q = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); lines.push(row); row = []; f = ''; rowStart = i + 1; }
+        else if (c !== '\r') f += c;
+      }
+      if (!q) { if (f || row.length) { row.push(f); lines.push(row); } break; }
+      unterminated++;
+      const nl = text.indexOf('\n', rowStart);
+      if (nl < 0) break;
+      text = text.slice(nl + 1);
     }
-    if (f || row.length) { row.push(f); lines.push(row); }
-    if (!lines.length) return { records: [], malformed: 0 };
+    if (!lines.length) return { records: [], malformed: unterminated };
     const head = lines.shift();
     const blank = r => r.length === 1 && r[0] === '';
     const good = lines.filter(r => r.length === head.length);
     return {
       records: good.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))),
-      malformed: lines.filter(r => r.length !== head.length && !blank(r)).length,
+      malformed: unterminated + lines.filter(r => r.length !== head.length && !blank(r)).length,
     };
   }
   const parseCSV = text => readCSV(text).records;
@@ -175,9 +184,13 @@
       const raw = classSizes ? classSizes[y] : undefined;
       return raw === '' || raw == null ? NaN : Number(raw);
     });
-    const assumed = !sizes.every(x => Number.isFinite(x) && x > 0);
-    const total = assumed ? 4 : sizes.reduce((s, x) => s + x, 0);
     const known = rows.filter(r => YEARS.includes(r.year));
+    // Class sizes count only when all four are whole positive numbers, each at least that class's number of responses.
+    const whole = sizes.every(x => Number.isInteger(x) && x > 0);
+    const smaller = whole && sizes.some((x, i) => x < known.filter(r => r.year === YEARS[i]).length);
+    const assumed = !whole || smaller;
+    const reason = !sizes.some(Number.isFinite) ? 'missing' : !whole ? 'invalid' : smaller ? 'smaller' : null;
+    const total = assumed ? 4 : sizes.reduce((s, x) => s + x, 0);
     const years = YEARS.map((y, i) => {
       const n = known.filter(r => r.year === y).length;
       const sampleShare = known.length ? n / known.length : NaN, schoolShare = assumed ? 0.25 : sizes[i] / total;
@@ -191,7 +204,7 @@
       schoolShare: a.reduce((s, x) => s + x.schoolShare, 0),
     };
     authors.diffPts = 100 * (authors.sampleShare - authors.schoolShare);
-    return { assumed, years, n: known.length, unknown: rows.length - known.length, schoolTotal: assumed ? NaN : total, authors };
+    return { assumed, reason, years, n: known.length, unknown: rows.length - known.length, schoolTotal: assumed ? NaN : total, authors };
   }
 
   // Our mean minus a reference mean (the true school mean, or another group's estimate), when one is entered.
@@ -203,10 +216,10 @@
     return { entered: true, valid: true, ref, mean: m, diff: m - ref };
   }
 
-  // Response rate against the school size. A size that is blank, 0, not a number, or smaller than n is not used.
+  // Response rate against the school size. A size that is blank, 0, not a whole number, or smaller than n is not used.
   function responseRate(n, schoolSize) {
     const size = schoolSize === '' || schoolSize == null ? NaN : Number(schoolSize);
-    if (!Number.isFinite(size) || size <= 0) return { valid: false, reason: 'missing', size: NaN, rate: NaN };
+    if (!Number.isInteger(size) || size <= 0) return { valid: false, reason: 'missing', size: NaN, rate: NaN };
     if (size < n) return { valid: false, reason: 'smaller', size, rate: NaN };
     return { valid: true, size, rate: n / size };
   }

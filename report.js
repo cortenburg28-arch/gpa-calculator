@@ -136,7 +136,8 @@
       g += s.n && s.n < S.MIN_GROUP ? `<g class="full">${box}</g><text class="masked" x="${L}" y="${y + 16}">Fewer than 5 responses, not shown</text>` : box;
     });
     g += xAxis(X, lo, hi, axY, W, L, R, 'Unweighted GPA (grade points)');
-    const label = 'Box plots of unweighted GPA: ' + groups.map(gr => { const s = S.summary(gr.values); return `${gr.label}, ${s.n} responses, median ${f2(s.median)}, mean ${f2(s.mean)}`; }).join('; ') + '.';
+    // A group under 5 gives only its count here: CSS can't hide an attribute, and Chrome copies this label into printed PDFs.
+    const label = 'Box plots of unweighted GPA: ' + groups.map(gr => { const s = S.summary(gr.values); return s.n < S.MIN_GROUP ? `${gr.label}, ${s.n} responses (fewer than 5, not summarized)` : `${gr.label}, ${s.n} responses, median ${f2(s.median)}, mean ${f2(s.mean)}`; }).join('; ') + '.';
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${g}</svg>`;
   }
 
@@ -202,7 +203,7 @@
     } else {
       const s1 = rate.valid
         ? `<p>${num('n', n, String(n))} of about ${num('school', rate.size, String(rate.size))} students added their GPA to the study, a response rate of ${num('rate', rate.rate, pct(rate.rate, 1))}.</p>`
-        : `<p>${num('n', n, String(n))} ${n === 1 ? 'student' : 'students'} added their GPA to the study. ${rate.reason === 'smaller' ? 'The school size under Settings is smaller than that, so we leave out the response rate.' : 'Enter the school size under Settings to see the response rate.'}</p>`;
+        : `<p>${num('n', n, String(n))} ${n === 1 ? 'student' : 'students'} added their GPA to the study. ${rate.reason === 'smaller' ? 'The school size under Settings is smaller than that, so we leave out the response rate.' : 'Enter the school size, a whole number, under Settings to see the response rate.'}</p>`;
       const s2 = `<p>Their mean unweighted GPA is ${num('mean', su.mean)} (median ${num('median', su.median)}${n > 1 ? `, standard deviation ${num('sd', su.sd)}` : ''}), and their mean weighted GPA is ${num('wmean', sw.mean)}.</p>`;
       const s3 = '<p>We judge that this mean is probably higher than the true mean for all Pomfret students, for two reasons: students who care about or are proud of their grades are more likely to open the email and add their GPA, and every student saw their GPA before choosing whether to add it.</p>';
       const sign = strongestText(V.strongest, V, refLabel), against = againstText(V.against, V, refLabel);
@@ -238,7 +239,7 @@
 
     // 5. Results
     const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
-    $('kpis').innerHTML = k(n, 'responses') + k(rate.valid ? pct(rate.rate, 1) : '–', rate.valid ? `response rate (of about ${rate.size})` : 'response rate (enter school size)')
+    $('kpis').innerHTML = k(n, 'responses') + k(rate.valid ? pct(rate.rate, 1) : '–', rate.valid ? `response rate (of about ${rate.size})` : rate.reason === 'smaller' ? 'response rate (school size is smaller than n)' : 'response rate (enter a whole-number school size)')
       + k(f2(su.mean), 'mean unweighted') + k(f2(su.median), 'median unweighted') + k(f2(su.sd), 'standard deviation, unweighted') + k(f2(sw.mean), 'mean weighted');
     $('histbox').innerHTML = histBox(u, chartW('histbox'));
     $('describe').innerHTML = describe(su, u);
@@ -377,7 +378,7 @@
     // Class mix
     const mixTable = `<figure><p class="ftitle"><span class="fnum">Table 6.3</span>Class year: our sample against the school</p><div class="tablewrap"><table><thead><tr><th scope="col">Class</th><th class="n" scope="col">n</th><th class="n" scope="col">Sample share</th><th class="n" scope="col">School share</th><th class="n" scope="col">Difference</th></tr></thead><tbody>`
       + mix.years.map(y => `<tr><th scope="row">${y.year}${S.AUTHOR_YEARS.includes(y.year) ? ' (an author\'s class)' : ''}</th><td class="n">${y.n}</td><td class="n">${pct(y.sampleShare)}</td><td class="n">${pct(y.schoolShare)}${mix.assumed ? '*' : ''}</td><td class="n">${pts(y.diffPts)}</td></tr>`).join('')
-      + `</tbody></table></div><figcaption>${mix.assumed ? '* Assumed: no class sizes entered under Settings, so we treat the four classes as equal. ' : ''}`
+      + `</tbody></table></div><figcaption>${mix.assumed ? `* Assumed: ${mix.reason === 'smaller' ? 'a class size under Settings is smaller than that class\'s number of responses' : mix.reason === 'invalid' ? 'the class sizes under Settings must be four whole numbers' : 'no class sizes entered under Settings'}, so we treat the four classes as equal. ` : ''}`
       + `${!mix.assumed && Number.isFinite(rateSize(set)) && mix.schoolTotal !== rateSize(set) ? `The class sizes add up to ${mix.schoolTotal}, not the school size of ${rateSize(set)}. Shares use the class sizes. ` : ''}`
       + `${mix.unknown ? `${plural(mix.unknown, 'response has', 'responses have')} an unknown class year and ${mix.unknown === 1 ? 'is' : 'are'} left out. ` : ''}<b>Shows:</b> who chose to answer. <b>Can't show:</b> whether their grades differ from their classmates'.</figcaption></figure>`;
     out.push(card('Class mix against the school', V.classMix, mixTable,
@@ -414,7 +415,11 @@
   const rateSize = set => { const r = S.responseRate(0, set.school); return r.valid ? r.size : NaN; };
 
   // ---------- loading ----------
-  function status(msg) { $('updated').textContent = msg; }
+  // Before the first good load the report is hidden, so a problem shows under the key form instead.
+  function status(msg) { if (lastGoodAt) $('updated').textContent = msg; else $('error').textContent = msg; }
+  // Everything render() writes. Cleared when the key is forgotten or refused, so no response data stays in the page.
+  const FILLED = ['asof', 'summary', 'timeline', 'cumulative', 'cumnote', 'pathn', 'kpis', 'histbox', 'describe', 'uw', 'years', 'levels', 'byadv', 'evidence', 'flags', 'sens', 'conclude', 'followup', 'raw', 'updated'];
+  let generation = 0; // bumped by showGate, so a request that started before Forget key is thrown away
   function refresh() {
     if (inflight) return inflight;                  // pressing Refresh twice reuses the request already running
     inflight = load().finally(() => { inflight = null; });
@@ -423,26 +428,31 @@
   async function load() {
     const key = sessionStorage.getItem(KEY);
     if (!key) return showGate();
+    const gen = generation, stale = () => gen !== generation || sessionStorage.getItem(KEY) !== key;
     const keep = lastGoodAt ? ` Showing data from ${clock(lastGoodAt)}.` : '';
     let res, text;
     try {
       res = await fetch(`export.php?key=${encodeURIComponent(key)}`, { cache: 'no-store', credentials: 'same-origin', referrerPolicy: 'no-referrer' });
+      if (stale()) return;
       if (res.status === 403) { sessionStorage.removeItem(KEY); return showGate('Wrong key, or the export is turned off on the server.'); }
       if (!res.ok) { status(`Server error ${res.status} at ${clock(new Date())}. Will try again.${keep}`); return; }
       if (!(res.headers.get('content-type') || '').includes('csv')) { status(`Got a page instead of data at ${clock(new Date())} (a security check?). Reload the page.${keep}`); return; }
       text = await res.text();
     } catch {
+      if (stale()) return;
       status(`Could not reach the server at ${clock(new Date())}. Will try again.${keep}`);
       return;
     }
-    csvText = text; lastGoodAt = new Date();
+    if (stale()) return;
+    csvText = text; lastGoodAt = new Date(); $('error').textContent = '';
     $('gate').hidden = true; $('app').hidden = false;
     render();
     status(`Updated ${clock(lastGoodAt)} ET.`);
   }
   function showGate(msg = '') {
-    clearInterval(timer); timer = null;
+    clearInterval(timer); timer = null; generation++;
     csvText = ''; lastGoodAt = null;
+    FILLED.forEach(id => { $(id).innerHTML = ''; });
     document.body.classList.remove('present');
     $('app').hidden = true; $('gate').hidden = false; $('error').textContent = msg; $('key').focus();
   }
