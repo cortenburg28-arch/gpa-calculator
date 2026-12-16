@@ -92,10 +92,13 @@
     return g + `<text x="${(L + W - R) / 2}" y="${y + 40}" text-anchor="middle">${title}</text>`;
   }
 
-  function histBox(values) {
+  // Charts are drawn at the width they will show at (360 to 720 units), so 12 px labels stay readable on phones.
+  const chartW = id => Math.round(Math.max(340, Math.min(720, $(id).clientWidth || 720)));
+
+  function histBox(values, W = 720) {
     if (!values.length) return '<p class="muted">No responses yet.</p>';
     const s = withValues(values);
-    const W = 720, L = 52, R = 20, T = 46, HH = 190, boxY = T + HH + 46, boxH = 26, axY = boxY + boxH + 30, H = axY + 48;
+    const L = 52, R = 20, T = 46, HH = W < 500 ? 150 : 190, boxY = T + HH + 46, boxH = 26, axY = boxY + boxH + 30, H = axY + 48;
     const [lo, hi] = axisRange(values), X = v => L + (v - lo) / (hi - lo) * (W - L - R);
     const nb = Math.round((hi - lo) / BIN), counts = Array(nb).fill(0);
     values.forEach(v => { counts[Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / BIN + 1e-9)))]++; });
@@ -120,10 +123,10 @@
   }
 
   // Two box plots on one axis, for early against late responders. A group under 5 is hidden in Print and Present.
-  function twoBoxes(groups) {
+  function twoBoxes(groups, W = 720) {
     const all = groups.flatMap(g => g.values);
     if (!all.length) return '<p class="muted">No responses yet.</p>';
-    const W = 720, L = 190, R = 20, T = 30, row = 80, axY = T + row * groups.length + 6, H = axY + 48;
+    const L = W < 500 ? 104 : 190, R = 20, T = 30, row = 80, axY = T + row * groups.length + 6, H = axY + 48;
     const [lo, hi] = axisRange(all), X = v => L + (v - lo) / (hi - lo) * (W - L - R);
     let g = '';
     groups.forEach((gr, k) => {
@@ -137,10 +140,10 @@
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${g}</svg>`;
   }
 
-  function cumulative(rows) {
+  function cumulative(rows, W = 720) {
     const pts = rows.filter(r => r.t).sort((a, b) => a.t - b.t);
     if (!pts.length) return '<p class="muted">No responses yet.</p>';
-    const W = 720, L = 52, R = 24, T = 34, HH = 220, H = T + HH + 58;
+    const L = 52, R = 24, T = 34, HH = W < 500 ? 170 : 220, H = T + HH + 58;
     const t0 = Math.min(S.EMAIL_AT, +pts[0].t), t1 = Math.max(+pts[pts.length - 1].t, S.EMAIL_AT + 2 * 3600e3);
     const X = t => L + (t - t0) / (t1 - t0) * (W - L - R), Y = n => T + HH - n / pts.length * HH;
     let d = `M${X(t0)},${Y(0)}`;
@@ -228,7 +231,7 @@
     $('timeline').innerHTML = tl.map(([d, what]) => `<tr><td class="nw">${esc(when(d))}</td><td>${esc(what)}</td></tr>`).join('')
       + (rem ? '' : '<tr><td class="nw">Reminder</td><td>No reminder had gone out as of Dec 16, and no response carries the reminder tag (?s=2).</td></tr>')
       + (dated.length ? '' : '<tr><td class="nw">Responses</td><td>No responses yet.</td></tr>');
-    $('cumulative').innerHTML = cumulative(rows);
+    $('cumulative').innerHTML = cumulative(rows, chartW('cumulative'));
     $('cumnote').innerHTML = `<b>Shows:</b> how fast responses arrived after the email${dated.length >= TARGET ? `, and when we passed the assignment's target of ${TARGET}` : `. We have ${n} of the assignment's target of about ${TARGET}`}. Dots are colored by link tag. `
       + '<b>Can\'t show:</b> why students answered when they did, or how many opened the link and left.';
     $('pathn').textContent = n ? `${plural(n, 'response', 'responses')} so far. This is the only number we can count.` : 'No responses yet. This is the only number we can count.';
@@ -237,7 +240,7 @@
     const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
     $('kpis').innerHTML = k(n, 'responses') + k(rate.valid ? pct(rate.rate, 1) : '–', rate.valid ? `response rate (of about ${rate.size})` : 'response rate (enter school size)')
       + k(f2(su.mean), 'mean unweighted') + k(f2(su.median), 'median unweighted') + k(f2(su.sd), 'standard deviation, unweighted') + k(f2(sw.mean), 'mean weighted');
-    $('histbox').innerHTML = histBox(u);
+    $('histbox').innerHTML = histBox(u, chartW('histbox'));
     $('describe').innerHTML = describe(su, u);
     const line = (name, a, b) => `<tr><th scope="row">${name}</th><td class="n">${a}</td><td class="n">${b}</td></tr>`;
     $('uw').innerHTML = '<thead><tr><th scope="col">Statistic</th><th class="n" scope="col">Unweighted</th><th class="n" scope="col">Weighted</th></tr></thead><tbody>'
@@ -356,7 +359,7 @@
     const groups = el.mode === 'wave'
       ? [{ label: 'First email', values: rows.filter(r => r.src === '1').map(r => r.u) }, { label: 'Reminder', values: rows.filter(r => r.src === '2').map(r => r.u) }]
       : [{ label: 'Within 3 hours', values: rows.filter(r => r.src !== 'r' && r.t && +r.t <= +el.cutoff).map(r => r.u) }, { label: 'Later', values: rows.filter(r => r.src !== 'r' && r.t && +r.t > +el.cutoff).map(r => r.u) }];
-    const elFig = `<figure><p class="ftitle"><span class="fnum">Figure 6.1</span>Early and late responders</p>${twoBoxes(groups)}`
+    const elFig = `<figure><p class="ftitle"><span class="fnum">Figure 6.1</span>Early and late responders</p>${twoBoxes(groups, Math.max(340, chartW('evidence') - 48))}`
       + '<figcaption><b>Shows:</b> the spread of GPAs in each group on one scale. <b>Can\'t show:</b> why a student answered early or late. In print and when presenting, a group under 5 is not drawn.</figcaption></figure>'
       + `<figure><p class="ftitle"><span class="fnum">Table 6.2</span>Early and late responders</p><div class="tablewrap"><table><thead><tr><th scope="col">Group</th><th class="n" scope="col">n</th><th class="n" scope="col">Mean</th><th class="n" scope="col">Median</th></tr></thead><tbody>`
       + [el.early, el.late].map(g => `<tr><th scope="row">${esc(g.label)}</th><td class="n">${g.n}</td><td class="n">${masked(g.n, f2(g.mean))}</td><td class="n">${masked(g.n, f2(g.median))}</td></tr>`).join('')
@@ -475,6 +478,9 @@
     a.download = `gpa-responses-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
+  // Redraw the charts at the new width after a resize (phones turning sideways, a window dragged narrower).
+  let lastW = innerWidth, resizeT = null;
+  addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 40 && lastGoodAt) { lastW = innerWidth; render(); } }, 200); });
   // Section nav: open on wide screens, a collapsed list on phones; highlights the section in view.
   const wide = matchMedia('(min-width: 1180px)');
   const syncToc = () => { $('tocd').open = wide.matches; };

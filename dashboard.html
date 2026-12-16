@@ -205,7 +205,10 @@
     h3, h4 { break-after: avoid; page-break-after: avoid; }
     section.sec { padding-top: 18pt; }
     #s1 { break-before: avoid; }
-    #s2, #s6, #s8 { break-before: page; page-break-before: always; }
+    #s2, #s4, #s6, #s8 { break-before: page; page-break-before: always; }
+    table.stack { font-size: 8.5pt; }
+    table.stack th, table.stack td { padding: 4px 6px; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
     .wide { margin-right: 0; }
     figure, .evidence, .kpi, table, blockquote, .path { break-inside: avoid; page-break-inside: avoid; }
     figure { border: 1px solid var(--line); padding: 8pt 10pt; }
