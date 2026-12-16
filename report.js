@@ -109,7 +109,7 @@
       + `<text x="${L - 8}" y="${Y(max) + 4}" text-anchor="end">${max}</text><line class="grid" x1="${L}" x2="${W - R}" y1="${Y(max)}" y2="${Y(max)}"/>`
       + `<text transform="translate(14 ${T + HH / 2}) rotate(-90)" text-anchor="middle">Students</text>`;
     counts.forEach((c, k) => {
-      const a = lo + k * BIN, x0 = X(a) + 1, w = X(a + BIN) - X(a) - 2;
+      const a = lo + k * BIN, x0 = X(a) + 1, w = Math.max(2, X(Math.min(a + BIN, Math.max(S.HI, a + 0.02))) - X(a) - 2); // the top bin stops at the 4.33 ceiling
       if (c) g += `<rect class="bar" x="${x0}" y="${Y(c)}" width="${w}" height="${T + HH - Y(c)}" rx="2"/><text class="val" x="${x0 + w / 2}" y="${Y(c) - 5}" text-anchor="middle">${c}</text>`;
     });
     g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${T + HH}" y2="${T + HH}"/>`;
