@@ -18,35 +18,27 @@
   // ---------- Reading the export ----------
 
   // CSV with quoted fields, as fputcsv writes it. Returns the records plus how many lines had the wrong number of fields.
-  // An unterminated quote would swallow every later line into one field, so that line is counted as unreadable and
-  // parsing starts again on the next line: every data line ends up either read or counted.
-  function readCSV(text) {
-    text = String(text ?? '').replace(/^﻿/, '');
-    const lines = []; let unterminated = 0;
-    while (true) {
-      let row = [], f = '', q = false, rowStart = 0;
-      for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-        else if (c === '"') q = true;
-        else if (c === ',') { row.push(f); f = ''; }
-        else if (c === '\n') { row.push(f); lines.push(row); row = []; f = ''; rowStart = i + 1; }
-        else if (c !== '\r') f += c;
-      }
-      if (!q) { if (f || row.length) { row.push(f); lines.push(row); } break; }
-      unterminated++;
-      const nl = text.indexOf('\n', rowStart);
-      if (nl < 0) break;
-      text = text.slice(nl + 1);
+  // Each line is parsed on its own: no column save.php accepts can hold a quote or a line break, so a quote never spans
+  // lines here. A line with an unterminated quote, or the wrong number of fields, is counted as unreadable.
+  function parseLine(line) {
+    const row = []; let f = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) { if (c === '"') { if (line[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else f += c;
     }
-    if (!lines.length) return { records: [], malformed: unterminated };
-    const head = lines.shift();
-    const blank = r => r.length === 1 && r[0] === '';
-    const good = lines.filter(r => r.length === head.length);
-    return {
-      records: good.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))),
-      malformed: unterminated + lines.filter(r => r.length !== head.length && !blank(r)).length,
-    };
+    row.push(f);
+    return q ? null : row;
+  }
+  function readCSV(text) {
+    const lines = String(text ?? '').replace(/^﻿/, '').split('\n').map(l => l.replace(/\r$/, '')).filter(l => l !== '');
+    if (!lines.length) return { records: [], malformed: 0 };
+    const head = parseLine(lines.shift());
+    if (!head) return { records: [], malformed: lines.length + 1 };
+    const rows = lines.map(parseLine), good = rows.filter(r => r && r.length === head.length);
+    return { records: good.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))), malformed: rows.length - good.length };
   }
   const parseCSV = text => readCSV(text).records;
 
