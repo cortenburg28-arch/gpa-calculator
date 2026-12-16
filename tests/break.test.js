@@ -32,6 +32,12 @@ const BAD = /NaN|undefined|Infinity|\bnull\b/;
   const text = HEAD + '\n' + ok.slice(0, 5).join('\n') + '\n2027,"CP,CP,HON,HON,ADV,ADV,3.5,3.65,2026-12-14 03:00:00,2026-12-14 03:00:00,term,1\n' + ok.slice(5).join('\n') + '\n';
   const r = S.readCSV(text);
   check(r.records.length + r.malformed === 11, `[defect] unterminated quote: every one of the 11 data lines is read or counted as unreadable (read ${r.records.length}, counted ${r.malformed})`);
+  // [defect, re-run of fd82b7c] With two open-quote lines, the second quote closes the first, so the lines between them
+  // merge into one bad row: 10 data lines gave 7 read and 1 counted. No field the survey saves can hold a quote or a
+  // line break (save.php checks every column), so a quote never legitimately spans lines in this export.
+  const bad = '2027,"CP,CP,3.5,3.6,a,b,term,1';
+  const two = S.readCSV(HEAD + '\n' + [...ok.slice(0, 5), bad, ok[5], bad, ok[6], ok[7]].join('\n') + '\n');
+  check(two.records.length === 8 && two.malformed === 2, `[defect] two unterminated quotes: 8 of 10 data lines read and 2 counted (read ${two.records.length}, counted ${two.malformed})`);
 }
 // Held: a line with an extra field is counted and the rest are read; escaped quotes, CRLF and a BOM parse.
 {
