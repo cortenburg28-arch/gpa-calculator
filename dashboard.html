@@ -4,337 +4,532 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>GPA survey dashboard</title>
+<meta name="referrer" content="no-referrer">
+<!-- Same origin only: no CDNs, fonts or analytics. Scripts come from this site's own files, never inline. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GPA survey report</title>
 <style>
-  /* Same palette and type as index.html, wider layout for tables and charts. */
+  /* Same palette and system type as index.html. One accent color plus the wave colors in every chart. */
   :root {
-    --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px; --s6: 48px;
+    --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px; --s6: 48px; --s7: 80px;
     --bg: #f5f5f7; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --fill: #e8e8ed;
-    --accent: #0071e3; --warn: #b25000; --warn-bg: #fff4e5; --radius: 12px;
+    --accent: #0071e3; --link: #0066cc; --btn: #0071e3; --btn-text: #fff;
+    --warn: #a14800; --warn-bg: #fff4e5; --radius: 12px;
     --c1: #0071e3; --c2: #8e44ad; --cr: #1e8e3e; --cn: #8e8e93;
+    --col: 720px;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #000; --card: #1c1c1e; --text: #f5f5f7; --muted: #98989d; --line: #38383a; --fill: #2c2c2e;
-            --accent: #0a84ff; --warn: #ffb340; --warn-bg: #3a2a12; --c1: #0a84ff; --c2: #bf5af2; --cr: #30d158; --cn: #98989d; }
+            --accent: #0a84ff; --link: #4da3ff; --btn: #0062cc; --btn-text: #fff;
+            --warn: #ffb340; --warn-bg: #3a2a12; --c1: #0a84ff; --c2: #bf5af2; --cr: #30d158; --cn: #98989d; }
   }
   * { box-sizing: border-box; }
+  html { scroll-padding-top: 72px; }
   body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
-         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; padding: var(--s5) var(--s3) var(--s6); }
-  h1 { font-size: 24px; margin: 0 0 var(--s1); letter-spacing: -.02em; }
-  h2 { font-size: 17px; margin: 0 0 var(--s3); letter-spacing: -.01em; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .card { background: var(--card); border-radius: var(--radius); padding: var(--s4); margin-top: var(--s4); }
-  .grid { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-  .grid > .card { margin-top: 0; }
-  #top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); }
-  #controls { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; font-size: 13px; }
-  button, input { font: inherit; }
-  button { border: 0; border-radius: 8px; padding: 6px 14px; background: var(--fill); color: var(--text); cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; }
-  input[type=password], input[type=number] { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--card); color: var(--text); }
-  input[type=number] { width: 72px; }
-  #gate { max-width: 420px; margin: 15vh auto 0; }
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; letter-spacing: -.011em; }
+  a { color: var(--link); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .skip { position: absolute; left: -9999px; }
+  .skip:focus { left: var(--s3); top: var(--s3); z-index: 10; background: var(--card); padding: var(--s2) var(--s3); border-radius: 8px; }
+  button, input, select { font: inherit; color: inherit; }
+  button { border: 0; border-radius: 8px; padding: 6px 12px; background: var(--fill); color: var(--text); cursor: pointer; font-size: 14px; }
+  button.primary { background: var(--btn); color: var(--btn-text); }
+  input[type=password], input[type=number], select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--card); color: var(--text); }
+  input[type=number] { width: 88px; }
+  .muted { color: var(--muted); }
+
+  /* Key gate */
+  #gate { max-width: 420px; margin: 15vh auto 0; padding: 0 var(--s3); }
+  #gate h1 { font-size: 24px; margin: 0 0 var(--s1); letter-spacing: -.02em; }
   #gate form { display: flex; gap: var(--s2); margin-top: var(--s3); }
-  #gate input { flex: 1; }
+  #gate input { flex: 1; min-width: 0; }
   #error { color: var(--warn); margin-top: var(--s2); min-height: 1.4em; }
 
-  .kpis { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-  .kpi .v { font-size: 30px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-  .kpi .l { color: var(--muted); font-size: 13px; }
-  .fivenum { margin-top: var(--s3); font-variant-numeric: tabular-nums; }
+  /* Toolbar: compact, sticky, wraps on phones */
+  #toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
+             padding: var(--s2) var(--s3); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(180%) blur(12px);
+             border-bottom: 1px solid var(--line); font-size: 14px; }
+  #toolbar .brand { font-weight: 600; }
+  #toolbar .status { color: var(--muted); font-size: 13px; margin: 0 auto 0 0; }
+  #toolbar .group { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+  #settings { position: relative; }
+  #settings > summary { list-style: none; cursor: pointer; border-radius: 8px; padding: 6px 12px; background: var(--fill); font-size: 14px; }
+  #settings > summary::-webkit-details-marker { display: none; }
+  #settings .panel { position: absolute; right: 0; top: calc(100% + 6px); width: min(340px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--line);
+                     border-radius: var(--radius); padding: var(--s3); box-shadow: 0 8px 30px rgba(0,0,0,.12); display: grid; gap: var(--s3); }
+  #settings fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+  #settings legend { font-weight: 600; margin-bottom: var(--s1); }
+  #settings label { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+  #settings .hint { font-size: 13px; color: var(--muted); margin: 0; }
+  #exit-present { display: none; position: fixed; right: var(--s3); bottom: var(--s3); z-index: 6; }
 
+  /* Layout: reading column about 720px, sticky section nav on wide screens, collapsible list on phones */
+  .layout { max-width: calc(var(--col) + 2 * var(--s3)); margin: 0 auto; padding: 0 var(--s3) var(--s7); }
+  #toc { margin: var(--s4) 0 0; font-size: 14px; }
+  #toc details { background: var(--card); border-radius: var(--radius); padding: var(--s2) var(--s3); }
+  #toc summary { cursor: pointer; font-weight: 600; }
+  #toc ol { margin: var(--s2) 0 0; padding-left: 1.6em; }
+  #toc li { margin: 2px 0; }
+  #toc a { text-decoration: none; color: var(--text); }
+  #toc a.on { color: var(--link); font-weight: 600; }
+  @media (min-width: 1180px) {
+    .layout { display: grid; grid-template-columns: 200px minmax(0, var(--col)); gap: var(--s6); max-width: calc(var(--col) + 200px + var(--s6) + 2 * var(--s3) + 160px); }
+    #toc { position: sticky; top: 72px; align-self: start; }
+    #toc details { background: none; padding: 0; }
+    #toc summary { display: none; }
+    .wide { margin-right: -160px; }
+  }
+
+  /* Report typography */
+  article { min-width: 0; }
+  .titleblock { padding: var(--s6) 0 var(--s4); border-bottom: 1px solid var(--line); }
+  .kicker { margin: 0; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  h1 { font: 700 34px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; letter-spacing: -.03em; margin: var(--s2) 0 var(--s3); }
+  .asof { margin: 0; color: var(--muted); font-size: 14px; }
+  section.sec { padding-top: var(--s6); }
+  h2 { font: 700 24px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; letter-spacing: -.02em; margin: 0 0 var(--s3); }
+  h2 .num { color: var(--muted); font-weight: 600; margin-right: .35em; }
+  h3 { font-size: 18px; margin: var(--s5) 0 var(--s2); letter-spacing: -.01em; }
+  p { margin: 0 0 var(--s3); }
+  .lead p { font-size: 18px; line-height: 1.5; }
+  blockquote { margin: 0; padding: var(--s3) var(--s4); background: var(--card); border-left: 3px solid var(--accent); border-radius: 0 var(--radius) var(--radius) 0; }
+  blockquote p { margin: 0 0 var(--s2); }
+  blockquote .meta { color: var(--muted); font-size: 14px; }
+  .note { font-size: 14px; color: var(--muted); }
+  .term { font-weight: 600; }
+
+  /* Figures and tables: numbered, titled, with a note on what each shows and cannot show */
+  figure { margin: var(--s4) 0; background: var(--card); border-radius: var(--radius); padding: var(--s3) var(--s4); break-inside: avoid; page-break-inside: avoid; }
+  figure > .ftitle { font-weight: 600; margin: 0 0 var(--s2); font-size: 15px; }
+  figure > .ftitle .fnum { color: var(--muted); margin-right: .4em; }
+  figure > figcaption { font-size: 13px; color: var(--muted); margin-top: var(--s2); }
+  figure > figcaption b { color: var(--text); font-weight: 600; }
+  .tablewrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  td.n, th.n { text-align: right; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  tbody th { font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  td.nw { white-space: nowrap; }
+  thead th.n { white-space: normal; }
   tr.flagged td { background: var(--warn-bg); }
-  .scroll { max-height: 480px; overflow: auto; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 
-  .alert { background: var(--warn-bg); color: var(--text); border-left: 3px solid var(--warn); border-radius: 8px; padding: var(--s2) var(--s3); margin: 0 0 var(--s2); }
-  .ok { color: var(--muted); }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
-  .legend { display: flex; flex-wrap: wrap; gap: var(--s3); font-size: 12px; color: var(--muted); margin-top: var(--s2); }
+  .kpis { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: var(--s4) 0; }
+  .kpi { background: var(--card); border-radius: var(--radius); padding: var(--s3); }
+  .kpi .v { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+
+  .cards { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); }
+  .evidence, figure, .tablewrap { min-width: 0; }
+  .evidence { background: var(--card); border-radius: var(--radius); padding: var(--s4); break-inside: avoid; page-break-inside: avoid; }
+  .evidence h4 { margin: 0 0 var(--s2); font-size: 16px; }
+  .evidence figure { margin: var(--s3) 0; padding: 0; background: none; }
+  .evidence .reading { margin: var(--s3) 0 var(--s2); }
+  .evidence .strength { margin: 0; font-size: 14px; color: var(--muted); }
+  .verdict { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill); margin-left: var(--s2); vertical-align: 2px; }
+  .verdict.supports { background: var(--warn-bg); color: var(--warn); }
+
+  .alert { background: var(--warn-bg); border-left: 3px solid var(--warn); border-radius: 8px; padding: var(--s2) var(--s3); margin: 0 0 var(--s2); }
+  .path { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: stretch; list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  .path li { flex: 1 1 140px; background: var(--bg); border-radius: 10px; padding: var(--s2) var(--s3); font-size: 14px; position: relative; }
+  .path li b { display: block; }
+  .path li.seen { outline: 2px solid var(--accent); outline-offset: -2px; }
+
   svg { display: block; width: 100%; height: auto; overflow: visible; }
-  svg text { fill: var(--muted); font-size: 11px; }
+  svg text { fill: var(--muted); font-size: 12px; letter-spacing: 0; }
+  svg .val { fill: var(--text); font-weight: 600; }
+  svg .axis { stroke: var(--line); }
+  svg .grid { stroke: var(--line); stroke-dasharray: 2 3; }
+  svg .bar { fill: var(--accent); }
+  svg .box { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); stroke-width: 1.5; }
+  svg .whisk { stroke: var(--accent); stroke-width: 1.5; }
+  svg .med { stroke: var(--text); stroke-width: 2.5; }
+  svg .meanmark { fill: var(--text); }
+  svg .out { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  svg .step { fill: none; stroke: var(--accent); stroke-width: 2; }
+  svg .event { stroke: var(--muted); stroke-dasharray: 3 3; }
+  svg .ceil { stroke: var(--warn); stroke-dasharray: 4 3; }
+  svg text.ceil { fill: var(--warn); stroke: none; }
+
+  /* Groups under 5: the count stays, the mean and median are hidden in Print and Present. */
+  .masked { display: none; }
+  body.present .mask .full, body.present svg .full { display: none; }
+  body.present .mask .masked, body.present svg .masked { display: inline; }
+
+  #s10 details > summary { cursor: pointer; font-weight: 600; }
+  #s10 .scroll { max-height: 520px; overflow: auto; margin-top: var(--s3); }
+
+  /* Present: larger type for projecting in class, no controls, no raw responses */
+  body.present { font-size: 20px; }
+  body.present .layout { max-width: 1040px; display: block; }
+  body.present #toolbar, body.present #toc, body.present #s10, body.present #settings { display: none; }
+  body.present #exit-present { display: inline-block; }
+  body.present h1 { font-size: 46px; }
+  body.present h2 { font-size: 32px; }
+  body.present .lead p { font-size: 24px; }
+  body.present table { font-size: 18px; }
+  body.present .note, body.present figure > figcaption { font-size: 16px; }
+  body.present svg text { font-size: 14px; }
+  body.present .wide { margin-right: 0; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 27px; }
+    h2 { font-size: 21px; }
+    .lead p { font-size: 17px; }
+    figure { padding: var(--s3); margin-left: calc(-1 * var(--s2)); margin-right: calc(-1 * var(--s2)); }
+    .evidence { padding: var(--s3); }
+    #toolbar { position: static; padding: var(--s2) var(--s3); gap: 6px var(--s2); }
+    #toolbar .status { flex-basis: 100%; order: 9; }
+    #toolbar button, #settings > summary { padding: 5px 10px; font-size: 13px; }
+    th, td { padding: 6px 5px; }
+    table.stack thead { display: none; }
+    table.stack tr { display: block; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
+    table.stack th, table.stack td { display: block; border: 0; padding: 2px 0; }
+    table.stack td::before { content: attr(data-label) ": "; font-weight: 600; color: var(--muted); }
+    td.nw { white-space: normal; min-width: 7.5em; }
+  }
+
+  /* Print: US Letter, light colors, no controls, raw responses or key; figures never split across pages */
+  @page { size: letter; margin: 0.6in 0.6in 0.7in; }
+  @media print {
+    :root { --bg: #fff; --card: #fff; --text: #111; --muted: #555; --line: #ccc; --fill: #eee; --accent: #0058b0; --link: #0058b0;
+            --warn: #8a3d00; --warn-bg: #fff4e5; --c1: #0058b0; --c2: #7a3a96; --cr: #1a7a35; --cn: #666; color-scheme: light; }
+    body { font-size: 10.5pt; background: #fff; }
+    #toolbar, #toc, #s10, #gate, #settings, #exit-present, .skip { display: none !important; }
+    .layout { display: block; max-width: none; padding: 0; }
+    .titleblock { padding-top: 0; }
+    h1 { font-size: 22pt; }
+    h2 { font-size: 15pt; break-after: avoid; page-break-after: avoid; }
+    h3, h4 { break-after: avoid; page-break-after: avoid; }
+    section.sec { padding-top: 18pt; }
+    #s1 { break-before: avoid; }
+    #s2, #s6, #s8 { break-before: page; page-break-before: always; }
+    .wide { margin-right: 0; }
+    figure, .evidence, .kpi, table, blockquote, .path { break-inside: avoid; page-break-inside: avoid; }
+    figure { border: 1px solid var(--line); padding: 8pt 10pt; }
+    .evidence { border: 1px solid var(--line); }
+    .kpi { border: 1px solid var(--line); }
+    .tablewrap { overflow: visible; }
+    a { color: inherit; text-decoration: none; }
+    .mask .full, svg .full { display: none !important; }
+    .mask .masked, svg .masked { display: inline !important; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <section id="gate">
-    <h1>GPA survey dashboard</h1>
-    <p class="muted">Enter the export key. It stays in this browser tab only and is cleared when you close it.</p>
-    <form id="keyform">
-      <input type="password" id="key" autocomplete="off" placeholder="Export key" aria-label="Export key" required>
-      <button class="primary" type="submit">Open</button>
-    </form>
-    <p id="error" role="alert"></p>
-  </section>
+<a class="skip" href="#report">Skip to the report</a>
 
-  <section id="dash" hidden>
-    <div id="top">
-      <div>
-        <h1>GPA survey dashboard</h1>
-        <p class="muted" id="updated"></p>
-      </div>
-      <div id="controls">
-        <label><input type="checkbox" id="auto" checked> Refresh every minute</label>
-        <label>School size <input type="number" id="pop" min="1" value="350"></label>
-        <button id="refresh">Refresh</button>
-        <button id="download">Download CSV</button>
-        <button id="forget">Forget key</button>
-      </div>
+<section id="gate">
+  <h1>GPA survey report</h1>
+  <p class="muted">Enter the export key. It stays in this browser tab only and is cleared when you close it.</p>
+  <form id="keyform">
+    <input type="password" id="key" autocomplete="off" placeholder="Export key" aria-label="Export key" required>
+    <button class="primary" type="submit">Open</button>
+  </form>
+  <p id="error" role="alert"></p>
+</section>
+
+<div id="app" hidden>
+  <header id="toolbar" aria-label="Report controls">
+    <span class="brand">GPA survey report</span>
+    <p class="status" id="updated" role="status"></p>
+    <div class="group">
+      <button id="refresh" type="button">Refresh</button>
+      <label><input type="checkbox" id="auto"> Every minute</label>
+      <details id="settings">
+        <summary>Settings</summary>
+        <div class="panel">
+          <fieldset>
+            <legend>School</legend>
+            <label>Students at Pomfret <input type="number" id="pop" min="1" step="1" inputmode="numeric"></label>
+          </fieldset>
+          <fieldset>
+            <legend>Class sizes</legend>
+            <label>Class of 2027 <input type="number" id="size-2027" min="1" step="1" inputmode="numeric" placeholder="blank"></label>
+            <label>Class of 2028 <input type="number" id="size-2028" min="1" step="1" inputmode="numeric" placeholder="blank"></label>
+            <label>Class of 2029 <input type="number" id="size-2029" min="1" step="1" inputmode="numeric" placeholder="blank"></label>
+            <label>Class of 2030 <input type="number" id="size-2030" min="1" step="1" inputmode="numeric" placeholder="blank"></label>
+            <p class="hint">Leave any blank to assume four equal classes.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Reference mean</legend>
+            <label>Mean GPA <input type="number" id="ref" min="0" max="4.33" step="0.01" inputmode="decimal" placeholder="blank"></label>
+            <label>It is <select id="refkind">
+              <option value="school">the true school mean</option>
+              <option value="group">another group's random-sample estimate</option>
+            </select></label>
+          </fieldset>
+          <p class="hint">Settings are saved in this browser. The key never is.</p>
+        </div>
+      </details>
+      <button id="download" type="button">Download CSV</button>
+      <button id="print" type="button">Print</button>
+      <button id="present" type="button" aria-pressed="false">Present</button>
+      <button id="forget" type="button">Forget key</button>
     </div>
+  </header>
+  <button id="exit-present" class="primary" type="button">Exit presenting</button>
 
-    <div class="card">
-      <div class="kpis" id="kpis"></div>
-      <p class="fivenum muted" id="fivenum"></p>
-    </div>
+  <div class="layout">
+    <nav id="toc" aria-label="Sections">
+      <details id="tocd">
+        <summary>Sections</summary>
+        <ol>
+          <li><a href="#s1">Summary</a></li>
+          <li><a href="#s2">What we set out to measure</a></li>
+          <li><a href="#s3">How we collected the data</a></li>
+          <li><a href="#s4">Design decisions</a></li>
+          <li><a href="#s5">Results</a></li>
+          <li><a href="#s6">Is the sample biased?</a></li>
+          <li><a href="#s7">Data quality</a></li>
+          <li><a href="#s8">What we can conclude</a></li>
+          <li><a href="#s9">Where each outcome is covered</a></li>
+          <li><a href="#s10">All responses (team only)</a></li>
+        </ol>
+      </details>
+    </nav>
 
-    <div class="card">
-      <h2>Suspicious activity</h2>
-      <div id="flags"></div>
-    </div>
+    <article id="report">
+      <header class="titleblock">
+        <p class="kicker">Statistics Data Collection Assignment · Voluntary response</p>
+        <h1>What is the average GPA at Pomfret?</h1>
+        <p class="asof" id="asof"></p>
+      </header>
 
-    <div class="grid" style="margin-top: var(--s4)">
-      <div class="card">
-        <h2>Responses over time</h2>
-        <div id="timeline"></div>
-        <div class="legend" id="tlegend"></div>
-      </div>
-      <div class="card">
-        <h2>Unweighted GPA distribution</h2>
-        <div id="hist"></div>
-      </div>
-    </div>
+      <!-- 1 -->
+      <section class="sec" id="s1" aria-labelledby="h1s">
+        <h2 id="h1s"><span class="num">1</span>Summary</h2>
+        <div class="lead" id="summary"></div>
+      </section>
 
-    <div class="grid" style="margin-top: var(--s4)">
-      <div class="card">
-        <h2>By wave (link tag)</h2>
-        <div id="waves"></div>
-        <p class="muted">Late responders (reminder wave) tend to resemble people who never respond. A lower mean there suggests the overall mean is too high.</p>
-      </div>
-      <div class="card">
-        <h2>By class year</h2>
-        <div id="years"></div>
-        <p class="muted">Each class is about a quarter of the school. A big gap from 25% shows who chose to respond.</p>
-      </div>
-    </div>
+      <!-- 2 -->
+      <section class="sec" id="s2" aria-labelledby="h2s">
+        <h2 id="h2s"><span class="num">2</span>What we set out to measure</h2>
+        <p>Our question: what is the mean Fall 2026 term GPA of Pomfret students? Table 2.1 maps each course term to our study.</p>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 2.1</span>Our study in the course's terms</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th scope="col">Term</th><th scope="col">In our study</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Population</th><td>All Pomfret students.</td></tr>
+              <tr><th scope="row">Parameter</th><td>The mean Fall 2026 term GPA of all Pomfret students. We don't know it.</td></tr>
+              <tr><th scope="row">Sample</th><td>The students who chose to add their GPA to the study. Not everyone we emailed.</td></tr>
+              <tr><th scope="row">Statistic</th><td>Our sample mean, the mean GPA of the students who added theirs.</td></tr>
+              <tr><th scope="row">Variable</th><td>Unweighted term GPA, worked out from six Fall 2026 term grades. Weighted GPA is a second variable.</td></tr>
+              <tr><th scope="row">Method</th><td>Voluntary response.</td></tr>
+            </tbody>
+          </table></div>
+          <figcaption><b>Shows:</b> what each number in this report stands for. <b>Can't show:</b> how close the statistic is to the parameter.</figcaption>
+        </figure>
+        <h3>Why this is voluntary response</h3>
+        <p>We invited every student and chose no one. Each student decided alone whether to add their GPA. That makes it a voluntary response sample.</p>
+        <p><span class="term">It is not a convenience sample.</span> A convenience sample is one where we pick the people easiest to reach, like asking our own friends. We picked no one.</p>
+        <p><span class="term">It is not a simple random sample.</span> An SRS gives every group of students the same chance to be chosen. Here chance played no part. Students chose themselves.</p>
+      </section>
 
-    <div class="card">
-      <h2>Course levels</h2>
-      <div id="levels"></div>
-    </div>
+      <!-- 3 -->
+      <section class="sec" id="s3" aria-labelledby="h3s">
+        <h2 id="h3s"><span class="num">3</span>How we collected the data</h2>
+        <p>The assignment asked for a sample of about 30 students. We sent one email to the whole school with a link to a GPA calculator. Students who used it could choose to add their result to the study.</p>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 3.1</span>Timeline (Eastern Time)</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th scope="col">When</th><th scope="col">What happened</th></tr></thead>
+            <tbody id="timeline"></tbody>
+          </table></div>
+          <figcaption><b>Shows:</b> when the invitation went out and when responses came in. <b>Can't show:</b> how many students opened the email or the calculator.</figcaption>
+        </figure>
 
-    <div class="card">
-      <h2>All responses <span class="muted">(newest first, times in your time zone)</span></h2>
-      <div class="scroll"><table id="raw"></table></div>
-    </div>
-  </section>
-</main>
+        <figure>
+          <p class="ftitle"><span class="fnum">Figure 3.1</span>The invitation, quoted in full</p>
+          <blockquote>
+            <p class="meta">To: students@pomfret.org · Sunday, Dec 13, 2026, 9:14 PM ET · Subject: Your GPA in 1 minute</p>
+            <p>Pomfret doesn't give you a GPA. But now you can get one.</p>
+            <p>Enter your six Fall 2026 term grades and see your weighted and unweighted GPA instantly:<br>https://pomfret-gpa.vercel.app/?s=1</p>
+            <p>If you want, add it to our anonymous stats survey with one click. It really helps our project. No names or grades saved.</p>
+            <p>Cayden and Christoph</p>
+          </blockquote>
+          <figcaption><b>Shows:</b> exactly what every student was asked. <b>Can't show:</b> who read it. Section 6 discusses how its wording may have shaped who answered.</figcaption>
+        </figure>
 
-<script>
-  // Private dashboard for the survey team. It reads the key-protected CSV from export.php (same origin:
-  // on Vercel the rewrite sends it to the server) and works everything out in the browser. Without the key it shows nothing.
-  const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const KEY = 'gpa-dashboard-key';
-  const WAVES = { '1': ['First email', 'var(--c1)'], '2': ['Reminder', 'var(--c2)'], 'r': ['Random sample', 'var(--cr)'], '': ['No tag', 'var(--cn)'] };
-  const YEARS = ['2027', '2028', '2029', '2030'];
-  const BURST_N = 5, BURST_S = 60, TWIN_S = 600; // flag 5+ new responses inside 60 s; identical records within 10 min
-  let csvText = '', timer = null;
+        <figure class="wide">
+          <p class="ftitle"><span class="fnum">Figure 3.2</span>Responses over time</p>
+          <div id="cumulative"></div>
+          <figcaption id="cumnote"></figcaption>
+        </figure>
 
-  // CSV with quoted fields (fputcsv output).
-  function parseCSV(text) {
-    const rows = []; let row = [], f = '', q = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-      else if (c === '"') q = true;
-      else if (c === ',') { row.push(f); f = ''; }
-      else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
-      else if (c !== '\r') f += c;
-    }
-    if (f || row.length) { row.push(f); rows.push(row); }
-    if (!rows.length) return [];
-    const head = rows.shift();
-    return rows.filter(r => r.length === head.length).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
-  }
+        <figure>
+          <p class="ftitle"><span class="fnum">Figure 3.3</span>From calculating to choosing to add</p>
+          <ol class="path" id="path">
+            <li><b>1. Open the link</b>From the email. The link carries the tag ?s=1.</li>
+            <li><b>2. Calculate</b>Enter six grades and see both GPAs. Nothing is sent.</li>
+            <li><b>3. Choose</b>Press "Add my GPA to the study (anonymous)", or leave.</li>
+            <li class="seen"><b>4. Saved</b><span id="pathn"></span></li>
+          </ol>
+          <figcaption><b>Shows:</b> the two steps a student takes. Only the last box reaches us. <b>Can't show:</b> how many students calculated and left. We count only those who chose to add, so we can't say what share of calculator users joined the study.</figcaption>
+        </figure>
 
-  // SQLite datetime('now') is UTC "YYYY-MM-DD HH:MM:SS".
-  const utc = s => s ? new Date(s.replace(' ', 'T') + 'Z') : null;
-  const fmt = d => d ? d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '–';
-  const f2 = x => Number.isFinite(x) ? x.toFixed(2) : '–';
+        <h3>Who did what</h3>
+        <p>Christoph built the first version of the calculator and runs the server that stores the responses. Cayden turned it into the survey (the Add button, the rank and the server checks), sent the all-school email from his account and built this report. The email went out under both our names. We are in the classes of 2027 and 2028.</p>
+      </section>
 
-  // Summary statistics. Quartiles use the textbook method: medians of the lower and upper halves, leaving out the median when n is odd.
-  const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN;
-  const sd = a => a.length > 1 ? Math.sqrt(a.reduce((s, x) => s + (x - mean(a)) ** 2, 0) / (a.length - 1)) : NaN;
-  function median(a) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
-  function fiveNum(a) {
-    if (!a.length) return null;
-    const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
-    const lower = s.slice(0, m), upper = s.slice(s.length % 2 ? m + 1 : m);
-    return { min: s[0], q1: median(lower.length ? lower : s), med: median(s), q3: median(upper.length ? upper : s), max: s[s.length - 1] };
-  }
+      <!-- 4 -->
+      <section class="sec" id="s4" aria-labelledby="h4s">
+        <h2 id="h4s"><span class="num">4</span>Design decisions</h2>
+        <p>Every choice in the survey has a reason and a cost. We checked each row against the survey's code.</p>
+        <figure class="wide">
+          <p class="ftitle"><span class="fnum">Table 4.1</span>What we decided, why, and what it costs us</p>
+          <div class="tablewrap"><table class="stack">
+            <thead><tr><th scope="col">Decision</th><th scope="col">Why</th><th scope="col">What it costs us</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">A calculator instead of asking for a GPA</th><td data-label="Why">Pomfret doesn't give students a GPA, so a typed number would be a guess. The calculator turns six report-card grades into the same kind of number for everyone.</td><td data-label="What it costs us">More effort than typing a number. It also draws students who are curious about their GPA.</td></tr>
+              <tr><th scope="row">Anonymous: no names, emails or IP addresses</th><td data-label="Why">Students are more honest about grades when nothing ties the answer to them. We store class year, course levels, both GPAs, save times and the link tag.</td><td data-label="What it costs us">We can't verify a grade or follow up with anyone.</td></tr>
+              <tr><th scope="row">Nothing sent until Add</th><td data-label="Why">Students who only want the calculator can use it without joining the study. Calculate runs in the browser.</td><td data-label="What it costs us">Students see their GPA before deciding whether to add it (Section 6).</td></tr>
+              <tr><th scope="row">One response per browser, not per IP address</th><td data-label="Why">School Wi-Fi gives many students the same address, so a limit per address would block real responses. Each browser gets a random id, and adding again updates the same row.</td><td data-label="What it costs us">A student could answer again from a second device, so we flag identical records (Section 7).</td></tr>
+              <tr><th scope="row">Fall 2026 term grades only</th><td data-label="Why">Everyone reports the same thing, from the same report.</td><td data-label="What it costs us">One term is not a cumulative GPA.</td></tr>
+              <tr><th scope="row">Unweighted GPA as the main variable</th><td data-label="Why">It puts every student on the same scale, whatever courses they take.</td><td data-label="What it costs us">It ignores course difficulty, so we report weighted GPA as a second variable.</td></tr>
+              <tr><th scope="row">Link tags (?s=1, ?s=2, ?s=r)</th><td data-label="Why">They let us compare waves (first email, reminder, random follow-up) without identifying anyone. The tag is set on the first save and never changed.</td><td data-label="What it costs us">A forwarded link carries the same tag, and a link opened without a tag can't be placed in a wave.</td></tr>
+              <tr><th scope="row">Rank shown only after 20 responses, labeled "Among students who chose to respond."</th><td data-label="Why">A percentage from a handful of responses would mislead. The label reminds students who they are compared with.</td><td data-label="What it costs us">The first 19 students saw only a count. A student shown a high rank may be more eager to share the link.</td></tr>
+              <tr><th scope="row">Server checks and a flood cap</th><td data-label="Why">The server refuses impossible records (Section 7). It also refuses new responses while 60 arrived in the last minute, which slows a flood of fake ones.</td><td data-label="What it costs us">Someone patient could still add believable fake records slowly, so we watch for bursts and identical records.</td></tr>
+              <tr><th scope="row">No changes to the survey after launch</th><td data-label="Why">Every student saw the same page and the same question, so responses are comparable. The survey page and server code last changed at 8:55 PM ET on Dec 13, 19 minutes before the email.</td><td data-label="What it costs us">We couldn't fix wording or respond on the page once we saw problems, such as the reply-all joke.</td></tr>
+            </tbody>
+          </table></div>
+          <figcaption><b>Shows:</b> the reasoning behind the survey. <b>Can't show:</b> how much each cost changed the result. We can't measure that without data on students who didn't answer.</figcaption>
+        </figure>
+      </section>
 
-  function load(data) {
-    return data.map((r, i) => ({
-      i, year: r.class_of, levels: (r.levels || '').split(',').filter(Boolean),
-      u: parseFloat(r.gpa), w: parseFloat(r.weighted_gpa),
-      first: utc(r.first_saved_at), saved: utc(r.saved_at), src: r.source || '', basis: r.grade_basis || '', flags: [],
-    })).filter(r => Number.isFinite(r.u));
-  }
+      <!-- 5 -->
+      <section class="sec" id="s5" aria-labelledby="h5s">
+        <h2 id="h5s"><span class="num">5</span>Results</h2>
+        <div class="kpis" id="kpis"></div>
+        <figure class="wide">
+          <p class="ftitle"><span class="fnum">Figure 5.1</span>Unweighted GPA: histogram and box plot on the same scale</p>
+          <div id="histbox"></div>
+          <figcaption><b>Shows:</b> how the responses are spread, in bins 0.25 wide (each bin includes its lower edge), with the five-number summary and mean underneath. <b>Can't show:</b> the GPAs of students who didn't respond.</figcaption>
+        </figure>
+        <div id="describe"></div>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 5.1</span>Unweighted and weighted GPA side by side</p>
+          <div class="tablewrap"><table id="uw"></table></div>
+          <figcaption><b>Shows:</b> both variables summarized the same way. Weighted GPA adds 0.15 per Honors course and 0.30 per Advanced course, averaged over six. <b>Can't show:</b> whether a higher weighted mean comes from harder courses or from higher grades.</figcaption>
+        </figure>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 5.2</span>By class year</p>
+          <div class="tablewrap"><table id="years"></table></div>
+          <figcaption><b>Shows:</b> how many responses came from each class and their center. <b>Can't show:</b> whether a class's mean is typical of that class. Small groups move a lot with one response. In print and when presenting, groups under 5 show only their count.</figcaption>
+        </figure>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 5.3</span>Course levels taken</p>
+          <div class="tablewrap"><table id="levels"></table></div>
+          <figcaption><b>Shows:</b> the mix of College Prep, Honors and Advanced courses among respondents. <b>Can't show:</b> the school's own mix, so we can't say whether respondents take harder courses than average.</figcaption>
+        </figure>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 5.4</span>By number of Advanced courses</p>
+          <div class="tablewrap"><table id="byadv"></table></div>
+          <figcaption><b>Shows:</b> unweighted GPA for students with few or many Advanced courses. <b>Can't show:</b> cause and effect. Strong students may choose Advanced courses, or Advanced courses may change grades. In print and when presenting, groups under 5 show only their count.</figcaption>
+        </figure>
+      </section>
 
-  // Suspicious patterns: bursts of new responses, identical records close together, and edits after the first save.
-  function findFlags(rows) {
-    const byTime = rows.filter(r => r.first).sort((a, b) => a.first - b.first);
-    const bursts = [];
-    for (let a = 0, b = 0; b < byTime.length; b++) {
-      while (byTime[b].first - byTime[a].first > BURST_S * 1000) a++;
-      if (b - a + 1 >= BURST_N) {
-        const last = bursts[bursts.length - 1];
-        if (last && last.end >= a) { last.end = b; } else bursts.push({ start: a, end: b });
-      }
-    }
-    bursts.forEach(x => { for (let k = x.start; k <= x.end; k++) byTime[k].flags.push('burst'); });
-    const twins = [];
-    for (let a = 0; a < byTime.length; a++) for (let b = a + 1; b < byTime.length; b++) {
-      const x = byTime[a], y = byTime[b];
-      if (y.first - x.first > TWIN_S * 1000) break;
-      if (x.year === y.year && x.u === y.u && x.w === y.w && x.levels.join() === y.levels.join()) {
-        twins.push([x, y]); if (!x.flags.includes('identical')) x.flags.push('identical'); if (!y.flags.includes('identical')) y.flags.push('identical');
-      }
-    }
-    const edited = rows.filter(r => r.first && r.saved && r.saved - r.first > 1000);
-    return { bursts: bursts.map(x => ({ n: x.end - x.start + 1, from: byTime[x.start].first, to: byTime[x.end].first })), twins, edited };
-  }
+      <!-- 6 -->
+      <section class="sec" id="s6" aria-labelledby="h6s">
+        <h2 id="h6s"><span class="num">6</span>Is the sample biased?</h2>
+        <h3>a. Our prediction</h3>
+        <p><span class="term">The bias is voluntary response bias.</span> Students chose whether to answer, and the ones who choose are rarely typical.</p>
+        <p><span class="term">Who answers.</span> Students who care about or are proud of their grades are more likely to open an email called "Your GPA in 1 minute". Every student also saw their GPA before deciding to add it, so a student unhappy with the number could quietly leave.</p>
+        <p><span class="term">Which way.</span> Both effects push in the same direction. We predict the sample mean is probably higher than the true mean GPA of all Pomfret students.</p>
 
-  function kpis(rows) {
-    const u = rows.map(r => r.u), w = rows.map(r => r.w), pop = +$('pop').value || 350;
-    const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
-    $('kpis').innerHTML = k(rows.length, 'responses') + k(`${(100 * rows.length / pop).toFixed(1)}%`, `response rate (of ${pop})`)
-      + k(f2(mean(u)), 'mean unweighted') + k(f2(median(u)), 'median unweighted') + k(f2(sd(u)), 'SD unweighted (s)') + k(f2(mean(w)), 'mean weighted');
-    const fn = fiveNum(u), fw = fiveNum(w);
-    $('fivenum').textContent = fn
-      ? `Unweighted five-number summary: min ${f2(fn.min)}, Q1 ${f2(fn.q1)}, median ${f2(fn.med)}, Q3 ${f2(fn.q3)}, max ${f2(fn.max)}. `
-        + `Weighted: min ${f2(fw.min)}, Q1 ${f2(fw.q1)}, median ${f2(fw.med)}, Q3 ${f2(fw.q3)}, max ${f2(fw.max)}.`
-      : 'No responses yet.';
-  }
+        <h3>b. Evidence from our own data</h3>
+        <p>We can't see the students who didn't answer, so no check can prove or rule out bias. Each card below reads one check and says how strong the evidence is. When a check shows no sign of bias, we say so.</p>
+        <div class="cards" id="evidence"></div>
 
-  function flagsView(f, rows) {
-    const out = [];
-    for (const b of f.bursts) out.push(`<p class="alert"><strong>Burst:</strong> ${b.n} new responses between ${esc(fmt(b.from))} and ${esc(fmt(b.to))} (${BURST_N}+ inside ${BURST_S} seconds). Could be a class sharing the link at once, or one person submitting from several browsers.</p>`);
-    for (const [x, y] of f.twins) out.push(`<p class="alert"><strong>Identical records:</strong> class of ${esc(x.year)}, ${f2(x.u)} / ${f2(x.w)}, same course levels, at ${esc(fmt(x.first))} and ${esc(fmt(y.first))}. Possibly the same person twice.</p>`);
-    if (f.edited.length) out.push(`<p class="muted">${f.edited.length} response${f.edited.length > 1 ? 's were' : ' was'} changed after the first save (same browser, so the row was updated, not duplicated). Not a problem.</p>`);
-    const untagged = rows.filter(r => !r.src).length;
-    if (untagged) out.push(`<p class="muted">${untagged} response${untagged > 1 ? 's have' : ' has'} no link tag (opened without ?s=). That includes the team's own responses.</p>`);
-    $('flags').innerHTML = (f.bursts.length || f.twins.length ? '' : '<p class="ok">Nothing suspicious so far.</p>') + out.join('');
-  }
+        <h3>c. Other sources of error</h3>
+        <p><span class="term">Response bias.</span> Grades are self-reported and we can't verify them. Anonymity helps, since there is little reason to lie to no one. Asking for report-card grades instead of a remembered GPA helps too. Typos still happen: a student can pick the wrong grade in a menu. The server catches impossible values, not believable mistakes.</p>
+        <p><span class="term">The wording of the invitation.</span> "Your GPA in 1 minute" and "Pomfret doesn't give you a GPA" appeal to students curious about their GPA, who may be the ones expecting a good number. "It really helps our project" asks for a favor, which may pull in our friends more than strangers.</p>
+        <p><span class="term">The reply-all joke.</span> 28 minutes after the email, a student replied to the whole school joking that the link was a scam. Some students may have skipped the link because of it. We can't tell who, so we can't tell which way it moved the mean.</p>
+        <p><span class="term">Undercoverage.</span> Small in principle, since every student has a school email address. In practice, students who never read all-school email were left out.</p>
+        <p class="note"><span class="term">A note on vocabulary.</span> This is not nonresponse bias in the textbook sense. Nonresponse happens when people chosen for a sample can't be reached or refuse. We chose no one. The students who didn't answer are the voluntary response problem itself.</p>
 
-  function groupTable(rows, keyOf, keys, label, extra) {
-    const head = `<tr><th>${label}</th><th class="n">n</th><th class="n">share</th>${extra ? `<th class="n">${extra.h}</th>` : ''}<th class="n">mean</th><th class="n">median</th></tr>`;
-    const body = keys.map(([k, name, color]) => {
-      const g = rows.filter(r => keyOf(r) === k), u = g.map(r => r.u);
-      const share = rows.length ? `${(100 * g.length / rows.length).toFixed(0)}%` : '–';
-      return `<tr><td>${color ? `<span class="dot" style="background:${color}"></span>` : ''}${esc(name)}</td><td class="n">${g.length}</td><td class="n">${share}</td>${extra ? `<td class="n">${extra.v(g)}</td>` : ''}<td class="n">${f2(mean(u))}</td><td class="n">${f2(median(u))}</td></tr>`;
-    }).join('');
-    return `<table>${head}${body}</table>`;
-  }
+        <h3>d. Why more responses would not fix it</h3>
+        <p>More responses from the same self-selected group make the mean steadier, not more correct. If proud students are more likely to answer, 200 responses repeat that pattern 200 times. A bigger voluntary response sample shrinks chance variation and leaves the bias where it was.</p>
+      </section>
 
-  function levelsView(rows) {
-    const all = rows.flatMap(r => r.levels), n = all.length || 1;
-    const c = l => all.filter(x => x === l).length;
-    const perStudent = l => rows.length ? (all.filter(x => x === l).length / rows.length).toFixed(1) : '–';
-    $('levels').innerHTML = `<table><tr><th>Level</th><th class="n">courses</th><th class="n">share of courses</th><th class="n">per respondent</th></tr>`
-      + [['CP', 'College prep'], ['HON', 'Honors'], ['ADV', 'Advanced']].map(([k, name]) =>
-        `<tr><td>${name}</td><td class="n">${c(k)}</td><td class="n">${(100 * c(k) / n).toFixed(0)}%</td><td class="n">${perStudent(k)}</td></tr>`).join('') + '</table>'
-      + '<p class="muted">If respondents take far more advanced courses than a typical student, stronger students are more likely to have opted in.</p>';
-  }
+      <!-- 7 -->
+      <section class="sec" id="s7" aria-labelledby="h7s">
+        <h2 id="h7s"><span class="num">7</span>Data quality</h2>
+        <h3>What the server accepts</h3>
+        <p>A response is refused unless the class year is 2027 to 2030, there are exactly six course levels, each CP, HON or ADV, and the unweighted GPA is between 0 and 4.33. Weighted minus unweighted GPA must lie between 0 and the largest bonus among the levels sent (CP 0, HON 0.15, ADV 0.30). Each record also needs a valid anonymous browser id. While 60 new responses arrived in the last minute, new ones are refused.</p>
+        <h3>One response per browser</h3>
+        <p>The calculator gives each browser a random id. A student who adds again from the same browser updates their row instead of adding a second one, and the first save time is kept.</p>
+        <h3>Flags</h3>
+        <p>We flag two patterns: a burst (5 or more new responses inside 60 seconds) and identical records (same class year, course levels and both GPAs within 10 minutes). Either could be honest, like a class sharing the link at once, or friends with the same schedule.</p>
+        <div id="flags"></div>
+        <h3>Our rule</h3>
+        <p>We keep every response that passed the server's checks. We show the mean with and without flagged responses, so a reader can see whether the flags matter.</p>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 7.1</span>With and without flagged responses</p>
+          <div class="tablewrap"><table id="sens"></table></div>
+          <figcaption><b>Shows:</b> how much the flagged responses move the center. <b>Can't show:</b> whether a flagged response is fake. A flag is a reason to look, not proof.</figcaption>
+        </figure>
+      </section>
 
-  // Cumulative count over time, one point per response, coloured by wave.
-  function timeline(rows) {
-    const pts = rows.filter(r => r.first).sort((a, b) => a.first - b.first);
-    if (!pts.length) { $('timeline').innerHTML = '<p class="muted">No responses yet.</p>'; $('tlegend').innerHTML = ''; return; }
-    const W = 480, H = 200, L = 34, B = 26, T = 8;
-    const t0 = +pts[0].first, t1 = Math.max(+pts[pts.length - 1].first, t0 + 60000);
-    const X = t => L + (t - t0) / (t1 - t0) * (W - L - 8), Y = n => H - B - (n / pts.length) * (H - B - T);
-    let d = `M${X(t0)},${Y(0)}`;
-    pts.forEach((p, k) => { d += ` L${X(+p.first)},${Y(k)} L${X(+p.first)},${Y(k + 1)}`; });
-    const dots = pts.map((p, k) => `<circle cx="${X(+p.first)}" cy="${Y(k + 1)}" r="3" fill="${(WAVES[p.src] || WAVES[''])[1]}"><title>${esc(fmt(p.first))}: ${f2(p.u)}</title></circle>`).join('');
-    const ticks = [0, .5, 1].map(f => { const t = t0 + f * (t1 - t0); return `<text x="${X(t)}" y="${H - 8}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${esc(new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</text>`; }).join('');
-    $('timeline').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative responses over time">
-      <line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>
-      <text x="${L - 6}" y="${Y(pts.length) + 4}" text-anchor="end">${pts.length}</text><text x="${L - 6}" y="${H - B + 4}" text-anchor="end">0</text>
-      <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>${dots}${ticks}</svg>`;
-    $('tlegend').innerHTML = Object.entries(WAVES).filter(([k]) => pts.some(p => p.src === k)).map(([, [n, c]]) => `<span><span class="dot" style="background:${c}"></span>${n}</span>`).join('');
-  }
+      <!-- 8 -->
+      <section class="sec" id="s8" aria-labelledby="h8s">
+        <h2 id="h8s"><span class="num">8</span>What we can conclude</h2>
+        <p id="conclude"></p>
+        <h3>No margin of error, and why</h3>
+        <p>A margin of error measures how much a statistic would vary from one random sample to the next. Its formula assumes the sample was chosen at random. Ours chose itself. A margin of error would describe chance error we didn't take on, and say nothing about the bias we did. That is why this report uses descriptive statistics only, with no confidence intervals or significance tests.</p>
+        <h3>What we would do with a free choice of method</h3>
+        <p><span class="term">A simple random sample of 30.</span> Get the school roster. Label the students 001 to N. Use a random number generator to pick three-digit labels, skipping repeats and numbers above N, until we have 30. Then find each chosen student in person and ask them to calculate their GPA with us, so almost everyone answers.</p>
+        <p><span class="term">Or a stratified random sample by class year.</span> Take an SRS within each class, sized to that class's share of the school, so every class is represented in proportion. This helps if GPA differs by class year.</p>
+        <p>Either way, grades would still be self-reported. Random selection removes voluntary response bias, not response bias.</p>
+        <h3>Random-sample follow-up</h3>
+        <div id="followup"></div>
+      </section>
 
-  // Same 0.25-wide bins as the public page.
-  function histogram(rows) {
-    const BIN = 0.25, nb = Math.floor(4.33 / BIN) + 1, counts = Array(nb).fill(0);
-    rows.forEach(r => counts[Math.min(nb - 1, Math.floor(r.u / BIN + 1e-9))]++);
-    let lo = counts.findIndex(c => c > 0); if (lo < 0) { $('hist').innerHTML = '<p class="muted">No responses yet.</p>'; return; }
-    lo = Math.max(0, Math.min(lo, nb - 8));
-    const shown = counts.slice(lo), max = Math.max(...shown), W = 480, H = 200, B = 26, bw = (W - 8) / shown.length;
-    const bars = shown.map((c, k) => {
-      const h = max ? c / max * (H - B - 18) : 0, x = 4 + k * bw;
-      return `<rect x="${x + 2}" y="${H - B - h}" width="${bw - 4}" height="${h}" rx="3" fill="var(--accent)" opacity=".85"><title>${((lo + k) * BIN).toFixed(2)}–${((lo + k + 1) * BIN - 0.01).toFixed(2)}: ${c}</title></rect>`
-        + (c ? `<text x="${x + bw / 2}" y="${H - B - h - 4}" text-anchor="middle">${c}</text>` : '')
-        + `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${((lo + k) * BIN).toFixed(2)}</text>`;
-    }).join('');
-    $('hist').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of unweighted GPA"><line x1="4" x2="${W - 4}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>${bars}</svg>`;
-  }
+      <!-- 9 -->
+      <section class="sec" id="s9" aria-labelledby="h9s">
+        <h2 id="h9s"><span class="num">9</span>Where each outcome is covered</h2>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 9.1</span>The two graded outcomes</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th scope="col">Outcome</th><th scope="col">What it asks</th><th scope="col">Sections</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Application</th><td>Did we apply voluntary response correctly and understand its bias?</td><td>2, 3, 4, 6, 7 and 8</td></tr>
+              <tr><th scope="row">Communication</th><td>Did we explain our process and results clearly?</td><td>1, 3, 5, 6 and 8, plus the note under every figure and table</td></tr>
+            </tbody>
+          </table></div>
+          <figcaption><b>Shows:</b> where to look for each outcome. <b>Can't show:</b> how well we did. That is for the reader to judge.</figcaption>
+        </figure>
+        <figure>
+          <p class="ftitle"><span class="fnum">Table 9.2</span>The assignment sheet's three questions</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th scope="col">Question</th><th scope="col">Sections</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">What is the average of your sample?</th><td>1 and 5</td></tr>
+              <tr><th scope="row">How did your data collection go?</th><td>3 and 7</td></tr>
+              <tr><th scope="row">How did each group member contribute?</th><td>3 (Who did what)</td></tr>
+            </tbody>
+          </table></div>
+          <figcaption><b>Shows:</b> where each question from the assignment sheet is answered. <b>Can't show:</b> anything beyond those questions.</figcaption>
+        </figure>
+      </section>
 
-  function rawTable(rows) {
-    const sorted = [...rows].sort((a, b) => (b.first || 0) - (a.first || 0));
-    $('raw').innerHTML = `<tr><th>First saved</th><th>Class</th><th>Levels</th><th class="n">Unweighted</th><th class="n">Weighted</th><th>Wave</th><th>Flags</th></tr>`
-      + sorted.map(r => `<tr class="${r.flags.length ? 'flagged' : ''}"><td>${esc(fmt(r.first))}</td><td>${esc(r.year)}</td><td>${esc(r.levels.join(' '))}</td>`
-        + `<td class="n">${f2(r.u)}</td><td class="n">${f2(r.w)}</td><td>${esc((WAVES[r.src] || WAVES[''])[0])}</td><td>${esc(r.flags.join(', '))}</td></tr>`).join('');
-  }
+      <!-- 10 -->
+      <section class="sec" id="s10" aria-labelledby="h10s">
+        <h2 id="h10s"><span class="num">10</span>All responses (team only)</h2>
+        <details id="rawd">
+          <summary>Show every response</summary>
+          <p class="note">Newest first, times in Eastern Time. Flagged rows are shaded. This section is left out when printing and presenting.</p>
+          <div class="scroll"><table id="raw"></table></div>
+        </details>
+      </section>
+    </article>
+  </div>
+</div>
 
-  function render(text) {
-    const rows = load(parseCSV(text));
-    const f = findFlags(rows);
-    kpis(rows); flagsView(f, rows); timeline(rows); histogram(rows); levelsView(rows); rawTable(rows);
-    $('waves').innerHTML = groupTable(rows, r => r.src, Object.entries(WAVES).map(([k, [n, c]]) => [k, n, c]), 'Wave');
-    $('years').innerHTML = groupTable(rows, r => r.year, YEARS.map(y => [y, `Class of ${y}`]), 'Class', { h: 'vs 25%', v: g => rows.length ? `${(100 * g.length / rows.length - 25 >= 0 ? '+' : '')}${(100 * g.length / rows.length - 25).toFixed(0)} pts` : '–' });
-    $('updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
-  }
-
-  async function refresh() {
-    const key = sessionStorage.getItem(KEY);
-    if (!key) return showGate();
-    let res;
-    try { res = await fetch(`export.php?key=${encodeURIComponent(key)}`, { cache: 'no-store' }); }
-    catch { $('updated').textContent = 'Could not reach the server. Will try again.'; return; }
-    if (res.status === 403) { sessionStorage.removeItem(KEY); return showGate('Wrong key, or the export is turned off on the server.'); }
-    if (!res.ok) { $('updated').textContent = `Server error ${res.status}. Will try again.`; return; }
-    const type = res.headers.get('content-type') || '';
-    if (!type.includes('csv')) { $('updated').textContent = 'Got a page instead of data (Vercel security check?). Reload the page.'; return; }
-    csvText = await res.text();
-    $('gate').hidden = true; $('dash').hidden = false;
-    render(csvText);
-  }
-
-  function showGate(msg = '') {
-    clearInterval(timer); timer = null;
-    $('dash').hidden = true; $('gate').hidden = false; $('error').textContent = msg; $('key').focus();
-  }
-  function schedule() { clearInterval(timer); timer = $('auto').checked ? setInterval(refresh, 60000) : null; }
-
-  $('keyform').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem(KEY, $('key').value.trim()); $('key').value = ''; refresh().then(schedule); });
-  $('refresh').addEventListener('click', refresh);
-  $('auto').addEventListener('change', schedule);
-  $('pop').addEventListener('input', () => csvText && render(csvText));
-  $('forget').addEventListener('click', () => { sessionStorage.removeItem(KEY); csvText = ''; showGate(); });
-  $('download').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csvText], { type: 'text/csv' }));
-    a.download = `gpa-responses-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
-  });
-
-  if (sessionStorage.getItem(KEY)) refresh().then(schedule); else showGate();
-</script>
+<script src="analysis.js"></script>
+<script src="report.js"></script>
 </body>
 </html>
